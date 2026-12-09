@@ -150,6 +150,28 @@ def _clean_url(url):
     return url or None
 
 
+DUPLICATE_MILES = 0.5
+
+
+def _merge_duplicates(places):
+    """The map often has one school twice (its building and its grounds). Keep the first, fill in
+    anything it lacks from the copy, and mark the copy skipped."""
+    first = {}
+    for p in places:
+        if p["skip_reason"]:
+            continue
+        key = (p["category"], re.sub(r"[^a-z0-9]", "", p["name"].lower()))
+        twin = first.get(key)
+        if twin is not None and (
+                haversine_miles(twin["lat"], twin["lon"], p["lat"], p["lon"]) <= DUPLICATE_MILES
+                or (p["website"] and p["website"] == twin["website"])):
+            for field in ("address", "city", "state", "postcode", "phone", "website", "email"):
+                twin[field] = twin[field] or p[field]
+            p["skip_reason"] = "Listed twice on the map"
+        elif twin is None:
+            first[key] = p
+
+
 def parse_elements(elements, center_lat, center_lon, categories, max_per_category=150):
     """Turn raw Overpass elements into clean, de-duplicated place dicts."""
     seen, places = set(), []
@@ -189,6 +211,7 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
             }
         )
     places.sort(key=lambda p: p["distance_miles"])
+    _merge_duplicates(places)
     # Keep the closest N per category so huge radii don't flood the list (skipped places don't count).
     counts, kept = {}, []
     for place in places:

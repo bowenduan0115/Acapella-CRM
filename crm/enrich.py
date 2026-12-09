@@ -442,7 +442,9 @@ NOT_NAME_WORDS = {
     "get", "join", "support", "give", "apply", "now", "today", "upcoming", "all", "file", "upload", "united",
     "online", "consultations", "consultation", "text", "chat", "ask", "please", "completed", "certification",
     "schedule", "research", "appointment", "appointments", "book", "reserve", "request", "register", "visit",
-    "states", "america",
+    "states", "america", "grade", "grades", "levels", "level", "class", "classes", "lunch", "menu", "bus",
+    "routes", "supply", "list", "lists", "forms", "resources", "handbook", "policies", "policy", "parent",
+    "parents", "student", "students", "family", "families", "portal", "athletics", "sports",
 }
 
 

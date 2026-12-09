@@ -196,3 +196,29 @@ def test_closer_look_updates_a_lead_added_meanwhile(admin, app, monkeypatch):
         execute("UPDATE leads SET email_candidates = NULL, email_status = 'missing'")
         sourcing.find_result_emails(search_id)
         assert scalar("SELECT email FROM leads") == "lpark@seacrest.example"
+
+
+def test_duplicate_map_entries_are_merged():
+    elements = [
+        {"type": "way", "id": 1, "center": {"lat": 41.3226, "lon": -72.9064},
+         "tags": {"amenity": "school", "name": "Wilbur Cross High School"}},
+        {"type": "relation", "id": 2, "center": {"lat": 41.3247, "lon": -72.9080},
+         "tags": {"amenity": "school", "name": "Wilbur Cross High School", "phone": "203-555-0100", "website": "wc.org"}},
+        {"type": "node", "id": 3, "lat": 41.50, "lon": -72.70,  # same name, far away: a different school
+         "tags": {"amenity": "school", "name": "Wilbur Cross High School"}},
+    ]
+    places = sourcing.parse_elements(elements, 41.32, -72.91, ["school"])
+    shown = [p for p in places if not p["skip_reason"]]
+    assert len(shown) == 2
+    assert shown[0]["phone"] == "203-555-0100" and shown[0]["website"] == "https://wc.org"
+    assert [p["skip_reason"] for p in places if p["skip_reason"]] == ["Listed twice on the map"]
+
+
+def test_more_non_k12_and_campus_places_are_skipped():
+    assert skip_reason("Yale School of Medicine (Cedarhurst)", "school", {})
+    assert skip_reason("New Haven County Fire School", "school", {})
+    assert skip_reason("University High School of Science and Engineering", "school", {}) is None
+    assert skip_reason("Hartford Magnet Trinity College Academy", "school", {}) is None
+    assert skip_reason("Beinecke Rare Book and Manuscript Library", "library", {})
+    assert skip_reason("Bass Library", "library", {"operator": "Yale University"})
+    assert skip_reason("Hamden Public Library", "library", {"operator": "Town of Hamden"}) is None

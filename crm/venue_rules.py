@@ -32,7 +32,10 @@ RULES = [
                r"pre-?k", r"nursery", r"early (learning|childhood)", r"head start", r"children'?s house",
                r"job corps", r"swim school", r"martial arts", r"karate", r"taekwondo", r"jiu.?jitsu", r"dance studio",
                r"yoga", r"flight school", r"aviation", r"real estate", r"dog", r"pet", r"language school",
-               r"bible institute", r"seminary"]},
+               r"bible institute", r"seminary", r"school of (medicine|law|nursing|management|public health|"
+               r"engineering|architecture|divinity|business|dentistry|pharmacy)", r"medical school", r"law school",
+               r"nursing school", r"fire (school|academy|training)", r"police academy", r"training (center|academy)",
+               r"vocational rehab\w*"]},
 
     # --- Colleges ---
     {"why": "Not a campus that hosts events (trade school or office)", "categories": ["college"],
@@ -44,7 +47,9 @@ RULES = [
     {"why": "Specialist or research library (not public)", "categories": ["library"],
      "names": [r"medical", r"medicine", r"law library", r"legal", r"seed library", r"tool library", r"toy library",
                r"archives?", r"records", r"area files", r"special collections", r"herbarium", r"laboratory",
-               r"hospital", r"corporate"]},
+               r"hospital", r"corporate", r"rare book", r"manuscript"],
+     # Campus libraries (a university's own library) rarely host outside groups.
+     "tags": [("operator", "~", "(?i)(university|college)"), ("library", "~", "^(academic|research|university)$")]},
 
     # --- Senior living ---
     {"why": "Home-care agency or office (no residents)", "categories": ["senior_living"],
