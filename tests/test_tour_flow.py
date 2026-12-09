@@ -10,7 +10,7 @@ WIDE = OVERPASS_ELEMENTS        # ...plus Elm Assisted Living further out
 
 def _fake_map(monkeypatch, elements):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: elements)
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: elements)
     monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {
         "contacts": [{"email": "events@mainlib.org", "name": "Ann Lee", "role": "Programs Librarian", "match": "best"}],
         "contact_form": None, "phone": "(203) 555-0100"})

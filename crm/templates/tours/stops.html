@@ -42,7 +42,7 @@
       </div>
       <div class="facts mt">
         {% if s.search_status in ('pending', 'running') %}
-          <span class="spinner"></span> Finding venues…
+          <span class="spinner"></span> Finding venues… {% if s.search_error %}<span class="muted">{{ s.search_error }}</span>{% else %}<span class="muted">Big areas can take a few minutes.</span>{% endif %}
         {% elif s.search_status == 'error' %}
           <span class="badge red">Search failed</span> {{ s.search_error }}
         {% else %}
@@ -62,8 +62,9 @@
       {% elif s.search_status in ('done', 'finding_emails') %}
       <form class="wider" method="post" action="{{ url_for('tours.search_wider', tour_id=tour.id, stop_id=s.id) }}" title="Search further out; new venues join the tour, ones you removed stay off">
         {{ csrf_field() }}
-        <select name="radius">
-          {% for extra in [5, 10, 25] %}{% set r = s.radius_miles + extra %}{% if r <= max_radius %}<option value="{{ r }}">{{ '%g' % r }} mi</option>{% endif %}{% endfor %}
+        <label class="muted" for="wider-{{ s.id }}">Search out to</label>
+        <select name="radius" id="wider-{{ s.id }}">
+          {% for extra in [5, 10, 25] %}{% set r = s.radius_miles + extra %}{% if r <= max_radius %}<option value="{{ r }}">{{ '%g' % r }} mi (+{{ extra }})</option>{% endif %}{% endfor %}
         </select>
         <button class="btn secondary small">⤢ Search wider</button>
       </form>

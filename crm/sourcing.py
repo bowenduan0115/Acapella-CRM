@@ -85,37 +85,65 @@ def build_overpass_query(lat, lon, radius_miles, categories):
     for key in categories:
         for tag, op, value in SEARCH_FILTERS[key]:
             parts.append(f'nwr["{tag}"{op}"{value}"]["name"](around:{radius_m},{lat:.6f},{lon:.6f});')
-    return f"[out:json][timeout:120];({''.join(parts)});out center tags;"
+    return f"[out:json][timeout:180];({''.join(parts)});out center tags;"
 
 
-def overpass(query_text, retries=2, wait_seconds=5):
-    """Ask the map service; temporary errors (busy, 502/503/504, dropped connection) are retried."""
-    for attempt in range(retries + 1):
-        last = attempt == retries
-        try:
-            resp = requests.post(
-                current_app.config["OVERPASS_URL"],
-                data={"data": query_text},
-                headers={"User-Agent": _user_agent()},
-                timeout=180,
-            )
-        except requests.RequestException as exc:
-            if last:
-                raise SourcingError(f"Couldn't reach the map service: {exc}") from exc
-            time.sleep(wait_seconds * (attempt + 1))
-            continue
-        if resp.status_code in (429, 502, 503, 504):
-            if last:
-                raise SourcingError("The free map service is busy right now. Wait a minute and try again, or use a smaller radius.")
-            time.sleep(wait_seconds * (attempt + 1))
-            continue
-        break
-    if resp.status_code != 200:
-        raise SourcingError(f"Map service error ({resp.status_code}).")
+class _ServerBusy(Exception):
+    """One map server couldn't answer this time (busy, down, or returned an error page)."""
+
+    def __init__(self, reason, too_big=False):
+        super().__init__(reason)
+        self.too_big = too_big
+
+
+def _ask_overpass(url, query_text):
     try:
-        return resp.json().get("elements", [])
-    except ValueError as exc:
-        raise SourcingError("The map service returned something unexpected. Try again.") from exc
+        resp = requests.post(url, data={"data": query_text}, headers={"User-Agent": _user_agent()}, timeout=240)
+    except requests.RequestException as exc:
+        raise _ServerBusy(f"couldn't connect ({exc.__class__.__name__})") from exc
+    if resp.status_code in (429, 502, 503, 504):
+        raise _ServerBusy(f"busy ({resp.status_code})")
+    if resp.status_code != 200:
+        raise _ServerBusy(f"error {resp.status_code}")
+    try:
+        data = resp.json()
+    except ValueError as exc:   # some mirrors answer 200 with an HTML error page when their database is down
+        raise _ServerBusy("returned an error page") from exc
+    remark = data.get("remark") or ""
+    if "runtime error" in remark:   # e.g. the query ran out of time; the elements would be incomplete
+        raise _ServerBusy(remark, too_big="timed out" in remark or "out of memory" in remark)
+    return data.get("elements", [])
+
+
+def overpass_servers():
+    return [u.strip() for u in current_app.config["OVERPASS_URL"].split(",") if u.strip()]
+
+
+def overpass(query_text, rounds=4, wait_seconds=15, on_wait=None):
+    """Ask the free map servers, trying each one in turn and waiting longer between rounds.
+
+    The public servers are often at capacity for a few minutes at a time, so a search
+    keeps trying for several minutes before giving up. on_wait(message) reports progress.
+    """
+    servers = overpass_servers()
+    too_big = False
+    for attempt in range(rounds):
+        for url in servers:
+            try:
+                return _ask_overpass(url, query_text)
+            except _ServerBusy as exc:
+                too_big = too_big or exc.too_big
+                current_app.logger.info("Map server %s: %s", url, exc)
+        if attempt < rounds - 1:
+            wait = wait_seconds * 2 ** attempt
+            if on_wait:
+                on_wait(f"The free map servers are busy; trying again in {wait} seconds "
+                        f"(attempt {attempt + 2} of {rounds})…")
+            time.sleep(wait)
+    if too_big:
+        raise SourcingError("This area has too many places for the free map servers to finish in time. "
+                            "Try a smaller radius, then use “Search wider” in steps.")
+    raise SourcingError("The free map servers are all busy right now. Wait a few minutes and press Try again.")
 
 
 def _matches(tags, tag, op, value):
@@ -172,8 +200,12 @@ def _merge_duplicates(places):
             first[key] = p
 
 
-def parse_elements(elements, center_lat, center_lon, categories, max_per_category=150):
-    """Turn raw Overpass elements into clean, de-duplicated place dicts."""
+def parse_elements(elements, center_lat, center_lon, categories, max_per_category=150, known=()):
+    """Turn raw Overpass elements into clean, de-duplicated place dicts.
+
+    Only the closest max_per_category new places per category are kept; places in `known`
+    (already venues) are always kept and don't count, so searching wider finds the next ones out.
+    """
     seen, places = set(), []
     for el in elements:
         tags = el.get("tags") or {}
@@ -212,10 +244,11 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
         )
     places.sort(key=lambda p: p["distance_miles"])
     _merge_duplicates(places)
-    # Keep the closest N per category so huge radii don't flood the list (skipped places don't count).
+    # Keep the closest N new places per category so huge radii don't flood the list
+    # (skipped places and ones that are already venues don't count).
     counts, kept = {}, []
     for place in places:
-        if place["skip_reason"]:
+        if place["skip_reason"] or place["osm_key"] in known:
             kept.append(place)
             continue
         counts[place["category"]] = counts.get(place["category"], 0) + 1
@@ -240,8 +273,12 @@ def run_search(search_id):
     try:
         lat, lon, display = geocode(search["location_query"])
         execute("UPDATE searches SET lat = ?, lon = ?, display_name = ? WHERE id = ?", (lat, lon, display, search_id))
-        elements = overpass(build_overpass_query(lat, lon, search["radius_miles"], categories))
-        places = parse_elements(elements, lat, lon, categories, current_app.config["MAX_RESULTS_PER_CATEGORY"])
+        def note(message):
+            execute("UPDATE searches SET error = ? WHERE id = ?", (message, search_id))
+
+        elements = overpass(build_overpass_query(lat, lon, search["radius_miles"], categories), on_wait=note)
+        known = {r["osm_key"] for r in query("SELECT osm_key FROM leads WHERE osm_key IS NOT NULL")}
+        places = parse_elements(elements, lat, lon, categories, current_app.config["MAX_RESULTS_PER_CATEGORY"], known)
         conn = get_db()
         for p in places:
             existing = conn.execute("SELECT id FROM leads WHERE osm_key = ?", (p["osm_key"],)).fetchone()
@@ -256,7 +293,8 @@ def run_search(search_id):
                 ),
             )
         shown = sum(1 for p in places if not p.get("skip_reason"))
-        conn.execute("UPDATE searches SET status = 'finding_emails', result_count = ? WHERE id = ?", (shown, search_id))
+        conn.execute("UPDATE searches SET status = 'finding_emails', result_count = ?, error = NULL WHERE id = ?",
+                     (shown, search_id))
         conn.commit()
         if search["stop_id"]:
             # A tour stop's search: its venues join the tour right away; emails fill in as they're found.

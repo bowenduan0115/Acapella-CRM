@@ -105,7 +105,7 @@ def test_search_saves_a_phone_from_the_website(admin, app, monkeypatch):
     from crm import sourcing
     from crm.db import scalar
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3, -72.9, "New Haven"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: [{"type": "node", "id": 7, "lat": 41.3, "lon": -72.9,
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: [{"type": "node", "id": 7, "lat": 41.3, "lon": -72.9,
                                                         "tags": {"amenity": "cafe", "name": "Elm Cafe", "website": "elm.example"}}])
     monkeypatch.setattr(enrich, "find_site", lambda *a, **kw: {"contacts": [], "contact_form": None, "phone": "(203) 555-0100"})
     resp = admin.post("/find/", data={"location": "New Haven", "radius": "5", "categories": ["cafe"]})

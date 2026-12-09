@@ -87,7 +87,7 @@ def test_new_lead_can_join_a_tour(admin, app):
 
 def test_search_for_a_tour_adds_leads_to_it(admin, app, monkeypatch):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: OVERPASS_ELEMENTS)
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: OVERPASS_ELEMENTS)
     spring = make_tour(admin, "Spring 2027")
     fall = make_tour(admin, "Fall 2027")
     resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "10",

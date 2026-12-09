@@ -79,7 +79,7 @@ def test_overpass_query_contains_radius_and_filters():
 
 def test_search_and_import_flow(admin, app, monkeypatch):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: OVERPASS_ELEMENTS)
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: OVERPASS_ELEMENTS)
     monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": [{"email": "events@mainlib.org"}], "contact_form": None})
     resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"]})
     search_id = int(resp.location.rstrip("/").split("/")[-1])

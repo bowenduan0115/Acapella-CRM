@@ -241,3 +241,4 @@ a.badge.teal:hover { background: #c4ebe7; }
   .page-head { flex-direction: column; align-items: flex-start; }
   .call-actions .btn { padding: .55rem .8rem; }  /* bigger tap targets for calling */
 }
+.stop-card .wider label, form.wider label { margin: 0; font-size: .85rem; font-weight: 400; }

@@ -35,7 +35,7 @@ ELEMENTS = [
 
 def test_search_hides_skipped_places_but_keeps_them(admin, app, monkeypatch):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: ELEMENTS)
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: ELEMENTS)
     looked_up = []
     monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: looked_up.append(website) or {"contacts": [], "contact_form": None})
     resp = admin.post("/find/", data={"location": "New Haven", "radius": "5", "categories": ["senior_living"]})
@@ -152,7 +152,7 @@ def test_closer_look_pass_upgrades_weak_results(admin, app, monkeypatch):
     app.config["RENDER_PAGES"] = True
     monkeypatch.setattr(enrich._Renderer, "available", staticmethod(lambda: True))
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: ELEMENTS[:1])
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: ELEMENTS[:1])
     calls = []
 
     def fake_lookup(website, category=None, user_agent=None, render=False, venue_name=None):
@@ -179,7 +179,7 @@ def test_closer_look_updates_a_lead_added_meanwhile(admin, app, monkeypatch):
     app.config["RENDER_PAGES"] = True
     monkeypatch.setattr(enrich._Renderer, "available", staticmethod(lambda: True))
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: ELEMENTS[:1])
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: ELEMENTS[:1])
     monkeypatch.setattr(enrich, "lookup", lambda *a, **kw: {"contacts": [], "contact_form": None})
     resp = admin.post("/find/", data={"location": "New Haven", "radius": "5", "categories": ["senior_living"]})
     search_id = int(resp.location.rstrip("/").split("/")[-1])

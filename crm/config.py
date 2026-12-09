@@ -59,7 +59,14 @@ class Config:
 
     # --- Lead sourcing (free OpenStreetMap services) -----------------------
     NOMINATIM_URL = os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search")
-    OVERPASS_URL = os.environ.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
+    # Map servers, tried in order (comma-separated). The free public ones are often busy, so
+    # a search falls back to the others and keeps retrying for a few minutes before giving up.
+    OVERPASS_URL = os.environ.get("OVERPASS_URL", ",".join([
+        "https://overpass-api.de/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+    ]))
     # OpenStreetMap asks for a contact address in the User-Agent of API users.
     # Left empty when none is configured: Nominatim rejects placeholder
     # addresses such as admin@example.org with 403 Forbidden.

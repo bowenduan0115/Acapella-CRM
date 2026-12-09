@@ -14,7 +14,7 @@ CHOIR = [{"email": "mlopez@mainlib.org", "name": "Maria Lopez", "role": "Program
 
 def _search(admin, monkeypatch, contacts=CHOIR, **extra):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
-    monkeypatch.setattr(sourcing, "overpass", lambda q: OVERPASS_ELEMENTS)
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: OVERPASS_ELEMENTS)
     seen = []
 
     def fake_find(website, *args, **kwargs):

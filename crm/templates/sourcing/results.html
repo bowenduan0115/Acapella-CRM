@@ -11,8 +11,9 @@
   {% if search.status in ('done', 'finding_emails') and search.radius_miles < max_radius %}
   <form class="actions wider" method="post" action="{{ url_for('sourcing.wider', search_id=search.id) }}" title="Search again further out. Places already in the CRM are marked, so you only add what's new.">
     {{ csrf_field() }}
-    <select name="radius" style="width:auto">
-      {% for extra in [5, 10, 25] %}{% set r = search.radius_miles + extra %}{% if r <= max_radius %}<option value="{{ r }}">{{ '%g' % r }} mi</option>{% endif %}{% endfor %}
+    <label class="muted" for="wider-radius">Search out to</label>
+    <select name="radius" id="wider-radius" style="width:auto">
+      {% for extra in [5, 10, 25] %}{% set r = search.radius_miles + extra %}{% if r <= max_radius %}<option value="{{ r }}">{{ '%g' % r }} mi (+{{ extra }})</option>{% endif %}{% endfor %}
     </select>
     <button class="btn secondary">⤢ Search wider</button>
   </form>
@@ -20,7 +21,7 @@
 </div>
 
 {% if search.status in ('queued', 'running') %}
-  <div class="panel"><span class="spinner"></span> Searching the map… this usually takes 5–60 seconds. Then each place's website is checked for emails. The page refreshes on its own.</div>
+  <div class="panel"><span class="spinner"></span> Searching the map… this usually takes under a minute, but big areas or busy map servers can take a few.{% if search.error %} <span class="muted">{{ search.error }}</span>{% endif %} Then each place's website is checked for emails. The page refreshes on its own.</div>
 {% elif search.status == 'error' %}
   <div class="flash error">{{ search.error }}</div>
   <a class="btn secondary" href="{{ url_for('sourcing.index') }}">Try again</a>
