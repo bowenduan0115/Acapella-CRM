@@ -7,6 +7,7 @@ with the group's mailing address and an unsubscribe link, as US law
 """
 import hashlib
 import hmac
+import json
 import re
 import smtplib
 from email.message import EmailMessage
@@ -30,6 +31,8 @@ MERGE_FIELDS = {
     "group_name": "Your group's name",
     "sender_name": "Name in the From line",
     "signature": "Email signature",
+    "forward_to": "When writing to a general inbox and their website named the right person: "
+                  "\"Could you pass this along to …?\" (blank otherwise)",
 }
 
 
@@ -65,7 +68,23 @@ def merge_context(lead, settings=None):
         "group_name": settings.get("group_name", ""),
         "sender_name": sender,
         "signature": signature,
+        "forward_to": _forward_to(lead, contact),
     }
+
+
+def _forward_to(lead, contact):
+    """A polite line for general inboxes, naming the person their website lists for this (if we know)."""
+    if lead is None or contact:
+        return ""
+    try:
+        people = json.loads(lead["people"] or "[]")
+    except (IndexError, KeyError, TypeError, ValueError):
+        return ""
+    if not people:
+        return ""
+    p = people[0]
+    role = f", your {p['role'].lower()}" if p.get("role") else ""
+    return f"Could you pass this along to {p['name']}{role}?"
 
 
 def render(text, context):

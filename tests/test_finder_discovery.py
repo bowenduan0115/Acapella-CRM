@@ -142,3 +142,18 @@ def test_email_format_needs_two_examples():
     contacts.append({"email": "acole@oak.org", "name": "Ms. Ann Cole"})
     assert enrich.email_format(contacts, "oak.org") == "flast"
     assert enrich.email_format([{"email": "jennifer_obrien@w.org", "name": "Jennifer OBrien"}], "w.org") == "first_last"
+
+
+def test_forward_to_merge_field(admin, app):
+    from conftest import make_lead
+    from crm.db import execute, query
+    from crm.mailer import merge_context, render
+    lead_id = make_lead(admin, name="Oak School", category="school", email="office@oak.org", contact_name="")
+    with app.app_context():
+        lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
+        assert render("Hi there. {{forward_to}}", merge_context(lead)) == "Hi there. "
+        execute("UPDATE leads SET people = ? WHERE id = ?",
+                ('[{"name": "Chrissy Whalen", "role": "Vocal Music Teacher", "likely_email": ""}]', lead_id))
+        lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
+        assert render("{{forward_to}}", merge_context(lead)) == \
+            "Could you pass this along to Chrissy Whalen, your vocal music teacher?"
