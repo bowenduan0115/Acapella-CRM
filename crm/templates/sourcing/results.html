@@ -7,7 +7,7 @@
   <div>
     <p class="small muted mb0">{% if search.tour_id %}<a href="{{ url_for('tours.detail', tour_id=search.tour_id) }}">← Tour</a>{% else %}<a href="{{ url_for('sourcing.index') }}">← Search an area</a>{% endif %}</p>
     <h1>{{ search.location_query }} <span class="muted" style="font-weight:400">· {{ '%g' % search.radius_miles }} mi</span></h1>
-    <p class="muted mb0 small">{% if search_tour %}🗺 <a href="{{ url_for('tours.detail', tour_id=search_tour.id) }}">{{ search_tour.name }}</a> · {% endif %}{% if search.display_name %}Centered on {{ search.display_name }} · {% endif %}searched by {{ search.user_name or '—' }} {{ search.created_at | reltime }}</p>
+    <p class="muted mb0 small">{% if search_tour %}⚑ <a href="{{ url_for('tours.detail', tour_id=search_tour.id) }}">{{ search_tour.name }}</a> · {% endif %}{% if search.display_name %}Centered on {{ search.display_name }} · {% endif %}searched by {{ search.user_name or '—' }} {{ search.created_at | reltime }}</p>
   </div>
   {% if search.status in ('done', 'finding_emails') and search.radius_miles < max_radius %}
   <form class="actions wider" method="post" action="{{ url_for('sourcing.wider', search_id=search.id) }}" title="Search again further out. Places already in the CRM are marked, so you only add what's new.">

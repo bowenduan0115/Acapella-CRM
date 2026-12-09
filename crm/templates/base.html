@@ -16,11 +16,11 @@
     {% set ep = request.endpoint or '' %}
     <nav>
       <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if ep in ('dashboard.index', 'dashboard.activity_feed') }}">⌂ Today</a>
-      <a href="{{ url_for('tours.index') }}" class="{{ 'active' if ep.startswith('tours.') }}">🗺 Tours</a>
+      <a href="{{ url_for('tours.index') }}" class="{{ 'active' if ep.startswith('tours.') }}">⚑ Tours</a>
       <a href="{{ url_for('leads.index') }}" class="{{ 'active' if ep.startswith('leads.') or ep.startswith('sourcing.') }}">☰ Venues</a>
       <a href="{{ url_for('calls.index') }}" class="{{ 'active' if ep.startswith('calls.') }}">☎ Call list</a>
-      <a href="{{ url_for('gigs.index') }}" class="{{ 'active' if ep.startswith('gigs.') }}">🎤 Gigs</a>
       <a href="{{ url_for('campaigns.index') }}" class="{{ 'active' if ep.startswith('campaigns.') or ep.startswith('outbox.') }}">✉ Emails</a>
+      <a href="{{ url_for('gigs.index') }}" class="{{ 'active' if ep.startswith('gigs.') }}">♫ Gigs</a>
       {% if g.user.role == 'admin' %}
       <a href="{{ url_for('settings.general') }}" class="{{ 'active' if ep.startswith('settings.') }}">⚙ Settings</a>
       {% endif %}

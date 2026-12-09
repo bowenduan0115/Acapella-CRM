@@ -38,7 +38,7 @@
     <thead><tr><th>Where</th><th>Types</th><th>Found</th><th>Added</th><th>By</th><th>When</th></tr></thead>
     {% for s in searches %}
     <tr>
-      <td><a href="{{ url_for('sourcing.results', search_id=s.id) }}"><strong>{{ s.location_query }}</strong></a><span class="sub">within {{ '%g' % s.radius_miles }} mi{% if s.tour_name %} · 🗺 {{ s.tour_name }}{% endif %}</span></td>
+      <td><a href="{{ url_for('sourcing.results', search_id=s.id) }}"><strong>{{ s.location_query }}</strong></a><span class="sub">within {{ '%g' % s.radius_miles }} mi{% if s.tour_name %} · ⚑ {{ s.tour_name }}{% endif %}</span></td>
       <td class="small">{% for c in s.categories | fromjson %}{{ categories.get(c, c) }}{{ ', ' if not loop.last }}{% endfor %}</td>
       <td>{% if s.status == 'done' %}{{ s.result_count }}{% elif s.status == 'error' %}<span class="badge red">error</span>{% else %}<span class="spinner"></span>{% endif %}</td>
       <td>{{ s.added }}</td>

@@ -56,7 +56,7 @@
           {% else %}{{ email_badge(l) }}{% if l.phone %} ☎ {{ l.phone }}{% endif %}{% if l.contact_form_url %} · <a href="{{ l.contact_form_url | safe_url }}" target="_blank" rel="noopener">form ↗</a>{% endif %}{% endif %}
           {% if l.contact_name or l.contact_role %}<span class="sub">{{ [l.contact_name, l.contact_role] | select | join(', ') }}</span>{% endif %}
         </td>
-        <td>{{ status_badge(l.status) }}{% if l.gig_date %}<span class="sub">🎤 {{ l.gig_date | localdate }}</span>{% elif l.emailing %}<span class="sub">▶ emailing</span>{% endif %}</td>
+        <td>{{ status_badge(l.status) }}{% if l.gig_date %}<span class="sub">♫ {{ l.gig_date | localdate }}</span>{% elif l.emailing %}<span class="sub">▶ emailing</span>{% endif %}</td>
         <td><button class="x-btn" title="Take off this tour" formaction="{{ url_for('tours.remove_venue', tour_id=tour.id, lead_id=l.id) }}">✕</button></td>
       </tr>
       {% endfor %}

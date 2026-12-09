@@ -12,7 +12,7 @@
 <div class="grid-2">
   {% for t in active %}
   <a class="panel tour-card" href="{{ url_for('tours.detail', tour_id=t.id) }}">
-    <div class="panel-head"><h2 class="mb0">🗺 {{ t.name }}</h2><span class="small muted">{{ t.stops }} stop{{ 's' if t.stops != 1 }}</span></div>
+    <div class="panel-head"><h2 class="mb0">⚑ {{ t.name }}</h2><span class="small muted">{{ t.stops }} stop{{ 's' if t.stops != 1 }}</span></div>
     <div class="small muted">{{ tour_dates(t) or 'No dates yet' }}</div>
     <div class="funnel">
       <span><strong>{{ t.leads }}</strong>venues</span>

@@ -46,7 +46,7 @@
 {%- endmacro %}
 
 {% macro tour_tag(t) -%}
-  <a class="badge teal" href="{{ url_for('leads.index', tour=t.id) }}" title="{{ tour_dates(t) }}">🗺 {{ t.name }}</a>
+  <a class="badge teal" href="{{ url_for('leads.index', tour=t.id) }}" title="{{ tour_dates(t) }}">⚑ {{ t.name }}</a>
 {%- endmacro %}
 
 

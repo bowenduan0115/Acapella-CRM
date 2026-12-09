@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div>{% if current_tour %}<p class="small muted mb0"><a href="{{ url_for('tours.detail', tour_id=current_tour.id) }}">← Tour page</a></p>{% endif %}
-    <h1>{{ '🗺 ' ~ current_tour.name if current_tour else 'Venues' }}</h1><p class="muted mb0">{{ total }} matching venue{{ 's' if total != 1 }}{% if current_tour and tour_dates(current_tour) %} · {{ tour_dates(current_tour) }}{% endif %}</p></div>
+    <h1>{{ '⚑ ' ~ current_tour.name if current_tour else 'Venues' }}</h1><p class="muted mb0">{{ total }} matching venue{{ 's' if total != 1 }}{% if current_tour and tour_dates(current_tour) %} · {{ tour_dates(current_tour) }}{% endif %}</p></div>
   <div class="actions">
     <a class="btn ghost" href="{{ url_for('leads.export_csv', **args) }}">⇩ Export CSV</a>
     <a class="btn ghost" href="{{ url_for('leads.import_csv') }}">⇧ Import CSV</a>

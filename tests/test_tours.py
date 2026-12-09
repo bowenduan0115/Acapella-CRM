@@ -48,7 +48,7 @@ def test_bulk_add_filter_and_remove(admin, app):
     assert names(f"tour={fall}") == {"Elm Library", "Pine Senior Living"}  # a lead can be on two tours
     assert names("tour=none") == set()
     page = admin.get("/leads/").data.decode()
-    assert "🗺 Spring 2027" in page and "🗺 Fall 2027" in page  # tour tags in the list
+    assert "⚑ Spring 2027" in page and "⚑ Fall 2027" in page  # tour tags in the list
 
     admin.post("/leads/bulk", data={"ids": [b], "action": "tour_remove", "tour_id": spring})
     assert names(f"tour={spring}") == {"Oak High"}
@@ -71,7 +71,7 @@ def test_lead_page_add_and_remove_tour(admin, app):
     lead_id = make_lead(admin)
     assert "Not on a tour yet" in admin.get(f"/leads/{lead_id}").data.decode()
     admin.post(f"/leads/{lead_id}/tours", data={"tour_id": tour_id})
-    assert "🗺 Spring 2027" in admin.get(f"/leads/{lead_id}").data.decode()
+    assert "⚑ Spring 2027" in admin.get(f"/leads/{lead_id}").data.decode()
     admin.post(f"/leads/{lead_id}/tours/{tour_id}/remove")
     with app.app_context():
         assert scalar("SELECT COUNT(*) FROM lead_tours") == 0

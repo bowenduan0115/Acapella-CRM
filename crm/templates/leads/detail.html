@@ -122,7 +122,7 @@
 
   <div>
     <div class="panel {{ 'bucket done' if lead.status == 'booked' }}" id="gigs">
-      <div class="panel-head"><h2 class="mb0">🎤 Gigs</h2></div>
+      <div class="panel-head"><h2 class="mb0">♫ Gigs</h2></div>
       {% for gg in gigs %}
       <div class="venue-line"><span><strong>{{ gg.gig_date | localdate }}</strong>{% if gg.start_time %} · {{ gg.start_time | clock }}{% if gg.end_time %}–{{ gg.end_time | clock }}{% endif %}{% endif %}
         {% if gg.tour_name %}<span class="small muted"> · {{ gg.tour_name }}</span>{% endif %}{% if gg.notes %}<span class="sub small muted" style="display:block">{{ gg.notes }}</span>{% endif %}</span>

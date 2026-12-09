@@ -41,7 +41,7 @@
   </div>
 
   <div class="panel bucket done">
-    <div class="panel-head"><h2 class="mb0">🎤 Coming up</h2><a class="small" href="{{ url_for('gigs.index') }}">All gigs →</a></div>
+    <div class="panel-head"><h2 class="mb0">♫ Coming up</h2><a class="small" href="{{ url_for('gigs.index') }}">All gigs →</a></div>
     {% for gg in gigs %}{% with show_tour=true %}{% include "_gig_row.html" %}{% endwith %}
     {% else %}<p class="muted mb0">No gigs booked yet.</p>{% endfor %}
   </div>
@@ -52,7 +52,7 @@
 <div class="grid-2">
   {% for t in tours %}
   <div class="panel">
-    <div class="panel-head"><h3 class="mb0"><a href="{{ url_for('tours.detail', tour_id=t.id) }}">🗺 {{ t.name }}</a></h3><span class="small muted">{{ tour_dates(t) }}</span></div>
+    <div class="panel-head"><h3 class="mb0"><a href="{{ url_for('tours.detail', tour_id=t.id) }}">⚑ {{ t.name }}</a></h3><span class="small muted">{{ tour_dates(t) }}</span></div>
     <div class="funnel">
       <span><strong>{{ t.venues }}</strong>venues</span><span><strong>{{ t.contacted }}</strong>contacted</span>
       <span><strong>{{ t.replied }}</strong>replied</span><span><strong>{{ t.booked }}</strong>booked</span>
