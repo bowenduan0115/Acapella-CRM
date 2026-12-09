@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import tier_badge with context %}
 {% block title %}Search: {{ search.location_query }}{% endblock %}
 {% block head %}{% if search.status in ('queued', 'running') %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
 {% block content %}
@@ -60,7 +61,7 @@
   <a class="btn {{ '' if category == c else 'secondary' }} small" href="{{ url_for('sourcing.results', search_id=search.id, category=c, show=show) }}">{{ LEAD_CATEGORIES.get(c, c) }} ({{ counts.get(c, 0) }})</a>
   {% endfor %}
   <span style="flex:1"></span>
-  {% for key, label in [('all', 'All'), ('email', 'With an email'), ('new', 'Not in the CRM yet')] %}
+  {% for key, label in [('all', 'All'), ('high', '💎 High-end (%d)' % (stats.high_end or 0)), ('email', 'With an email'), ('new', 'Not in the CRM yet')] %}
   <a class="small" style="{{ 'font-weight:700' if show == key }}" href="{{ url_for('sourcing.results', search_id=search.id, category=category, show=key) }}">{{ label }}</a>{{ ' ·' if not loop.last }}
   {% endfor %}
 </div>
@@ -86,7 +87,7 @@
     {% for r in results %}
     <tr class="{{ 'dim' if r.lead_id }}">
       <td>{% if not r.lead_id or tours %}<input type="checkbox" class="result-check" name="ids" value="{{ r.id }}">{% endif %}</td>
-      <td><strong>{{ r.name }}</strong>{% if r.skip_reason %} <span class="badge gray">{{ r.skip_reason }}</span>{% endif %}<span class="sub">{{ LEAD_CATEGORIES.get(r.category, r.category) }}{% if r.address or r.city %} · {{ [r.address, r.city, r.state] | select | join(', ') }}{% endif %}</span></td>
+      <td><strong>{{ r.name }}</strong>{{ tier_badge(r) }}{% if r.skip_reason %} <span class="badge gray">{{ r.skip_reason }}</span>{% endif %}<span class="sub">{{ LEAD_CATEGORIES.get(r.category, r.category) }}{% if r.address or r.city %} · {{ [r.address, r.city, r.state] | select | join(', ') }}{% endif %}</span></td>
       <td class="nowrap">{{ r.distance_miles }} mi</td>
       <td class="small">
         {% set all_found = r.email_candidates | fromjson %}

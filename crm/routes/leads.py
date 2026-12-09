@@ -55,6 +55,9 @@ def _filters(args):
     if args.get("status"):
         where.append("l.status = ?")
         params.append(args["status"])
+    if args.get("tier") in ("high", "low"):
+        where.append("l.tier = ?")
+        params.append(args["tier"])
     if args.get("category"):
         where.append("l.category = ?")
         params.append(args["category"])

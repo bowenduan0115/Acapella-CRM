@@ -21,6 +21,7 @@ from flask import current_app
 
 from . import activity
 from .constants import LEAD_CATEGORIES
+from . import venue_tiers
 from .venue_rules import skip_reason
 from .db import execute, get_db, now_iso, query
 
@@ -242,6 +243,9 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
                 "skip_reason": skip_reason(name, category, tags),
             }
         )
+        website = places[-1]["website"]
+        places[-1]["tier"], places[-1]["tier_reasons"] = venue_tiers.combine(
+            venue_tiers.map_signals(name, category, tags, website))
     places.sort(key=lambda p: p["distance_miles"])
     _merge_duplicates(places)
     # Keep the closest N new places per category so huge radii don't flood the list
@@ -257,11 +261,11 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
     return kept
 
 
-def create_search(location, radius_miles, categories, user_id, tour_id=None, stop_id=None):
+def create_search(location, radius_miles, categories, user_id, tour_id=None, stop_id=None, high_end=False):
     return execute(
-        "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at, tour_id, stop_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (location, radius_miles, json.dumps(categories), user_id, now_iso(), tour_id, stop_id),
+        "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at, tour_id, stop_id, "
+        "high_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (location, radius_miles, json.dumps(categories), user_id, now_iso(), tour_id, stop_id, 1 if high_end else 0),
     )
 
 
@@ -284,12 +288,13 @@ def run_search(search_id):
             existing = conn.execute("SELECT id FROM leads WHERE osm_key = ?", (p["osm_key"],)).fetchone()
             conn.execute(
                 "INSERT INTO search_results (search_id, osm_key, name, category, address, city, state, postcode, "
-                "lat, lon, distance_miles, phone, website, email, lead_id, skip_reason) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "lat, lon, distance_miles, phone, website, email, lead_id, skip_reason, tier, tier_reasons) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     search_id, p["osm_key"], p["name"], p["category"], p["address"], p["city"], p["state"],
                     p["postcode"], p["lat"], p["lon"], p["distance_miles"], p["phone"], p["website"], p["email"],
-                    existing["id"] if existing else None, p.get("skip_reason"),
+                    existing["id"] if existing else None, p.get("skip_reason"), p.get("tier"),
+                    json.dumps(p.get("tier_reasons") or []),
                 ),
             )
         shown = sum(1 for p in places if not p.get("skip_reason"))
@@ -378,6 +383,7 @@ def _find_result_emails(search_id):
                     (json.dumps(candidates), result["contact_form"], result_id), commit=False)
             _save_phone(result_id, result.get("phone"))
             _save_people(result_id, result.get("people"))
+            _save_tier(result_id, result)
             execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
             # Added to the CRM while we were still looking? Give the lead what we found.
             lead = query("SELECT l.id, l.email_candidates FROM search_results r JOIN leads l ON l.id = r.lead_id "
@@ -387,6 +393,8 @@ def _find_result_emails(search_id):
                     execute("UPDATE leads SET contact_form_url = COALESCE(contact_form_url, ?) WHERE id = ?",
                             (result["contact_form"], lead["id"]))
                 enrich.apply_candidates(lead["id"], candidates, user_id=None, moved_to=result.get("moved_to"))
+
+    _add_high_end(search_id)
 
     # Pass 2 (closer look): where nobody useful turned up, open the pages in a real browser, for
     # staff directories built with JavaScript. Slower, so it runs after everything else is shown.
@@ -420,6 +428,8 @@ def _find_result_emails(search_id):
                     (json.dumps(contacts), form, result_id), commit=False)
             _save_phone(result_id, result.get("phone"))
             _save_people(result_id, result.get("people"))
+            if result.get("tier_signals"):
+                _save_tier(result_id, result)
             execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
             lead = query("SELECT l.id FROM search_results r JOIN leads l ON l.id = r.lead_id WHERE r.id = ?",
                          (result_id,), one=True)
@@ -428,6 +438,27 @@ def _find_result_emails(search_id):
                     execute("UPDATE leads SET contact_form_url = COALESCE(contact_form_url, ?) WHERE id = ?", (form, lead["id"]))
                 if better:
                     enrich.apply_candidates(lead["id"], contacts, user_id=None)
+
+
+def _save_tier(result_id, result):
+    """A website reading changes the result's budget tier (and its venue's, if already added)."""
+    from .enrich import save_tier
+
+    if result.get("moved_to"):
+        return
+    save_tier("search_results", result_id, result.get("tier_signals"))
+    row = query("SELECT lead_id, tier, tier_reasons FROM search_results WHERE id = ?", (result_id,), one=True)
+    if row and row["lead_id"]:
+        save_tier("leads", row["lead_id"], result.get("tier_signals"))
+
+
+def _add_high_end(search_id):
+    """High-end-only stops: venues whose website showed they're high-end join the tour now."""
+    from .tours import add_search_venues
+
+    search = query("SELECT high_end, stop_id FROM searches WHERE id = ?", (search_id,), one=True)
+    if search and search["high_end"] and search["stop_id"]:
+        add_search_venues(search_id)
 
 
 def import_results(search_id, result_ids, user_id, owner_id=None, log=True):
@@ -453,12 +484,13 @@ def import_results(search_id, result_ids, user_id, owner_id=None, log=True):
         now = now_iso()
         cur = conn.execute(
             "INSERT INTO leads (name, category, address, city, state, postcode, lat, lon, phone, website, email, "
-            "email_status, owner_id, source, osm_key, search_id, contact_form_url, people, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?,?,?)",
+            "email_status, owner_id, source, osm_key, search_id, contact_form_url, people, tier, tier_reasons, "
+            "created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?,?,?,?,?)",
             (
                 r["name"], r["category"], r["address"], r["city"], r["state"], r["postcode"], r["lat"], r["lon"],
                 r["phone"], r["website"], r["email"], "found" if r["email"] else "missing", owner_id,
-                r["osm_key"], search_id, r["contact_form_url"], r["people"], now, now,
+                r["osm_key"], search_id, r["contact_form_url"], r["people"], r["tier"], r["tier_reasons"], now, now,
             ),
         )
         lead_id = cur.lastrowid

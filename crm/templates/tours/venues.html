@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, email_badge, tour_dates with context %}
+{% from "_macros.html" import status_badge, email_badge, tour_dates, tier_badge with context %}
 {% block title %}Venues · {{ tour.name }}{% endblock %}
 {% block content %}
 {% include "tours/_header.html" %}
@@ -49,7 +49,7 @@
       {% for l in rows %}
       <tr class="{{ 'dim' if l.status in ('not_interested', 'do_not_contact') }}">
         <td><input type="checkbox" class="lead-check" name="ids" value="{{ l.id }}"></td>
-        <td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+        <td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>{{ tier_badge(l) }}
           <span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if l.owner_name %} · 👤 {{ l.owner_name }}{% endif %}</span></td>
         <td class="small">
           {% if l.email and l.email_status != 'bounced' and not l.opted_out %}✉ {{ l.email }}

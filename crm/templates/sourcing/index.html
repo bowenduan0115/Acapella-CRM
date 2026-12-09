@@ -22,6 +22,8 @@
       {% endfor %}
     </div>
   </div>
+  <label class="inline mb"><input type="checkbox" name="high_end" value="1" {{ 'checked' if request.form.get('high_end') }}> 💎 <strong>High-end venues only</strong>
+    <span class="small muted">— private schools, upscale senior living, fine dining… (likely to have a budget). Results open filtered; others stay one click away.</span></label>
   <button class="btn">⌖ Search</button>
   <p class="small muted mt mb0">Tip: big radii with restaurants or cafés can return thousands of places; the closest {{ config.MAX_RESULTS_PER_CATEGORY }} per type are kept. Coverage varies by area. Some places are missing from the map, so you can always <a href="{{ url_for('leads.new') }}">add a lead by hand</a>.</p>
 </form>

@@ -48,3 +48,14 @@
 {% macro tour_tag(t) -%}
   <a class="badge teal" href="{{ url_for('leads.index', tour=t.id) }}" title="{{ tour_dates(t) }}">🗺 {{ t.name }}</a>
 {%- endmacro %}
+
+
+{# Budget tier: 💎 high-end / tight budget, with the reasons on hover. #}
+{% macro tier_badge(row) -%}
+  {%- if row.tier -%}
+  {%- set reasons = (row.tier_reasons or '[]') | fromjson -%}
+  {%- set why = reasons | map(attribute='label') | join(' · ') -%}
+  {%- if row.tier == 'high' %} <span class="badge violet" title="Likely has a budget: {{ why }}">💎 High-end</span>
+  {%- elif row.tier == 'low' %} <span class="badge gray" title="Probably a tight budget: {{ why }}">Tight budget</span>{% endif -%}
+  {%- endif -%}
+{%- endmacro %}

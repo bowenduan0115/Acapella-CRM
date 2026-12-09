@@ -30,7 +30,7 @@ import requests.adapters
 from bs4 import BeautifulSoup, Comment
 from flask import current_app
 
-from . import activity
+from . import activity, venue_tiers
 from .contact_roles import AVOID_ROLES, DIRECTORY_HINTS, GENERAL_HINTS, roles_for
 from .db import execute, now_iso, query
 
@@ -978,7 +978,7 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     people listed with this school's name). If that finds nobody matching, and a `renderer` is given,
     pages are opened again in a real browser, for directories built with JavaScript.
     """
-    empty = {"contacts": [], "contact_form": None, "phone": None, "people": []}
+    empty = {"contacts": [], "contact_form": None, "phone": None, "people": [], "tier_signals": []}
     url = _normalize_url(website)
     if not url:
         return empty
@@ -988,6 +988,7 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     fallback = []
     phones = {}
     people = []
+    texts = []
     words = venue_words(venue_name)
     start_path = urlparse(url).path.rstrip("/")
     # page.cfm?p=3564 on a town's site: the venue's section is that one page, not every page.cfm.
@@ -1027,6 +1028,8 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
             fallback.extend(c for c in page_contacts(html, category, site)
                             if c["email"].split("@")[0] in PREFERRED_PREFIXES and _registrable(c["email"].split("@")[1]) == site)
         if not outside:
+            # The venue's own words, for budget signals ("tuition", "entrance fee", "Title I").
+            texts.append(re.sub(r"<[^>]+>", " ", html)[:200000])
             for number, weight in page_phones(html).items():
                 phones[number] = phones.get(number, 0) + weight
             for person in named_people(html, category):
@@ -1132,7 +1135,8 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     contacts = [{k: c[k] for k in ("email", "name", "role", "match")} for c in ranked]
     return {"contacts": contacts, "contact_form": state["form"],
             "phone": max(phones, key=phones.get) if phones else None,
-            "people": _people_to_ask_for(people, contacts, site)}
+            "people": _people_to_ask_for(people, contacts, site),
+            "tier_signals": venue_tiers.site_signals(" ".join(texts), category)}
 
 
 def _people_to_ask_for(people, contacts, site):
@@ -1215,10 +1219,11 @@ def lookup(website, category=None, user_agent=None, render=False, venue_name=Non
     try:
         result = find_site(website, category=category, fetcher=fetcher, renderer=renderer, venue_name=venue_name)
         return {"contacts": normalize_candidates(result["contacts"]), "contact_form": result["contact_form"],
-                "phone": result.get("phone"), "people": result.get("people") or [], "moved_to": result.get("moved_to")}
+                "phone": result.get("phone"), "people": result.get("people") or [], "moved_to": result.get("moved_to"),
+                "tier_signals": result.get("tier_signals") or []}
     except Exception:  # never let one bad site break a batch
         logging.getLogger(__name__).exception("Email lookup failed for %s", website)
-        return {"contacts": [], "contact_form": None, "phone": None, "people": []}
+        return {"contacts": [], "contact_form": None, "phone": None, "people": [], "tier_signals": []}
     finally:
         if renderer is not None:
             renderer.close()
@@ -1253,10 +1258,23 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
     if result.get("phone"):
         execute("UPDATE leads SET phone = ? WHERE id = ? AND COALESCE(phone, '') = ''", (result["phone"], lead_id))
     save_people(lead_id, result.get("people"))
+    if not result.get("moved_to"):
+        save_tier("leads", lead_id, result.get("tier_signals"))
     emails = apply_candidates(lead_id, normalize_candidates(result["contacts"]), user_id=user_id,
                               moved_to=result.get("moved_to"))
     flag_shared_contacts(user_id=user_id)
     return emails
+
+
+def save_tier(table, row_id, site_reasons):
+    """Merge a fresh reading of the venue's website into its budget tier (leads or search_results)."""
+    row = query(f"SELECT tier_reasons FROM {table} WHERE id = ?", (row_id,), one=True)
+    if row is None:
+        return None
+    reasons = venue_tiers.with_site(json.loads(row["tier_reasons"] or "[]"), site_reasons)
+    tier, _ = venue_tiers.combine(reasons)
+    execute(f"UPDATE {table} SET tier = ?, tier_reasons = ? WHERE id = ?", (tier, json.dumps(reasons), row_id))
+    return tier
 
 
 def save_people(lead_id, people):

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, email_badge, pager, tour_dates, tour_tag with context %}
+{% from "_macros.html" import status_badge, email_badge, pager, tour_dates, tour_tag, tier_badge with context %}
 {% block title %}{{ current_tour.name if current_tour else 'Venues' }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -22,6 +22,7 @@
     {% for t in tours %}<option value="{{ t.id }}" {{ 'selected' if args.tour == t.id|string }}>{{ t.name }}{{ ' (archived)' if t.archived }}</option>{% endfor %}</select>
   <select name="status"><option value="">Any status</option>
     {% for k, v in LEAD_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if args.status == k }}>{{ v[0] }}</option>{% endfor %}</select>
+  <select name="tier"><option value="">Any budget</option><option value="high" {{ 'selected' if args.tier == 'high' }}>💎 High-end</option><option value="low" {{ 'selected' if args.tier == 'low' }}>Tight budget</option></select>
   <select name="category"><option value="">Any type</option>
     {% for k, v in LEAD_CATEGORIES.items() %}<option value="{{ k }}" {{ 'selected' if args.category == k }}>{{ v }}</option>{% endfor %}</select>
   <select name="owner"><option value="">Any owner</option><option value="me" {{ 'selected' if args.owner == 'me' }}>Mine</option>
@@ -87,7 +88,7 @@
     {% for l in leads %}
     <tr class="{{ 'dim' if l.status in ('not_interested', 'do_not_contact') }}">
       <td><input type="checkbox" class="lead-check" name="ids" value="{{ l.id }}"></td>
-      <td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+      <td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>{{ tier_badge(l) }}
         <span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% if l.state %}, {{ l.state }}{% endif %}{% endif %}{% if l.active_campaign %} · ▶ {{ l.active_campaign }}{% endif %}
           {% if lead_tours.get(l.id) %}<span class="tour-tags">{% for t in lead_tours[l.id] if not current_tour or t.id != current_tour.id %}{{ tour_tag(t) }}{% endfor %}</span>{% endif %}</span></td>
       <td>{{ status_badge(l.status) }}</td>

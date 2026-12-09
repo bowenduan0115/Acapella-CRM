@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, email_badge, activity_item, tour_dates, tour_tag with context %}
+{% from "_macros.html" import status_badge, email_badge, activity_item, tour_dates, tour_tag, tier_badge with context %}
 {% block title %}{{ lead.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -7,7 +7,11 @@
     <p class="small muted mb0">{% if lead_tour_list %}<a href="{{ url_for('tours.venues', tour_id=lead_tour_list[0].id) }}">← {{ lead_tour_list[0].name }}</a>{% else %}<a href="{{ url_for('leads.index') }}">← Venues</a>{% endif %}</p>
     <h1>{{ lead.name }}</h1>
     <p class="muted mb0">{{ category_label(lead.category) }}{% if lead.city %} · {{ lead.city }}{% if lead.state %}, {{ lead.state }}{% endif %}{% endif %}
-      · {{ status_badge(lead.status) }} {{ email_badge(lead) }}</p>
+      · {{ status_badge(lead.status) }} {{ email_badge(lead) }}{{ tier_badge(lead) }}</p>
+    {% set budget = (lead.tier_reasons or '[]') | fromjson %}
+    {% if budget %}<details class="small muted"><summary>Budget signals</summary>
+      {% for r in budget %}<div>{{ '+' if r.points > 0 }}{{ r.points }} · {{ r.label }} <span class="muted">({{ 'from its website' if r.source == 'site' else 'from the map' }})</span></div>{% endfor %}
+    </details>{% endif %}
   </div>
   <div class="actions">
     <form method="post" action="{{ url_for('leads.set_status', lead_id=lead.id) }}" class="row" style="gap:.4rem;flex-wrap:nowrap">

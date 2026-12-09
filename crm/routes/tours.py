@@ -261,6 +261,7 @@ def _stop_form():
         "radius": radius,
         "categories": [c for c in form.getlist("categories") if c in SEARCHABLE_CATEGORIES],
         "notes": form.get("notes", "").strip() or None,
+        "high_end": form.get("high_end") == "1",
     }
 
 
@@ -286,7 +287,8 @@ def add_stop(tour_id):
     if problem:
         flash(problem, "error")
         return redirect(url_for("tours.detail", tour_id=tour_id))
-    stop_id = create_stop(tour_id, f["place"], f["start_date"], f["end_date"], f["radius"], f["categories"], f["notes"])
+    stop_id = create_stop(tour_id, f["place"], f["start_date"], f["end_date"], f["radius"], f["categories"], f["notes"],
+                          high_end=f["high_end"])
     search_stop(get_stop(stop_id), g.user["id"])
     activity.log(None, "tour_created", f"Added the stop {f['place']} to “{tour['name']}”")
     flash(f"Added {f['place']}. Finding venues within {f['radius']:g} miles; they join the tour as they're found, "
@@ -315,8 +317,9 @@ def edit_stop(tour_id, stop_id):
         if problem:
             flash(problem, "error")
         else:
-            execute("UPDATE tour_stops SET place = ?, start_date = ?, end_date = ?, categories = ?, notes = ? WHERE id = ?",
-                    (f["place"], f["start_date"], f["end_date"], json.dumps(f["categories"]), f["notes"], stop_id))
+            execute("UPDATE tour_stops SET place = ?, start_date = ?, end_date = ?, categories = ?, notes = ?, high_end = ? "
+                    "WHERE id = ?", (f["place"], f["start_date"], f["end_date"], json.dumps(f["categories"]), f["notes"],
+                                     1 if f["high_end"] else 0, stop_id))
             flash("Stop saved.", "success")
             return redirect(url_for("tours.detail", tour_id=tour_id))
     return render_template("tours/stop_form.html", tour=tour, stop=stop, categories=SEARCHABLE_CATEGORIES,
@@ -378,6 +381,7 @@ def delete_stop(tour_id, stop_id):
 
 SHOW_FILTERS = {
     "all": "All",
+    "high": "💎 High-end",
     "email": "Have an email",
     "call": "Phone or form only",
     "nothing": "No contact info",
@@ -400,6 +404,8 @@ def venues(tour_id):
             return False
         if category and l["category"] != category:
             return False
+        if show == "high":
+            return l["tier"] == "high"
         if show == "email":
             return _usable_email(l)
         if show == "call":

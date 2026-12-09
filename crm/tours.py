@@ -103,11 +103,12 @@ def tour_stops(tour_id):
         "ORDER BY s.start_date IS NULL, s.start_date, s.id", (tour_id,))
 
 
-def create_stop(tour_id, place, start_date, end_date, radius_miles, categories, notes=None):
+def create_stop(tour_id, place, start_date, end_date, radius_miles, categories, notes=None, high_end=False):
     return execute(
-        "INSERT INTO tour_stops (tour_id, place, start_date, end_date, radius_miles, categories, notes, created_at) "
-        "VALUES (?,?,?,?,?,?,?,?)",
-        (tour_id, place, start_date, end_date, radius_miles, json.dumps(categories), notes, now_iso()))
+        "INSERT INTO tour_stops (tour_id, place, start_date, end_date, radius_miles, categories, notes, created_at, "
+        "high_end) VALUES (?,?,?,?,?,?,?,?,?)",
+        (tour_id, place, start_date, end_date, radius_miles, json.dumps(categories), notes, now_iso(),
+         1 if high_end else 0))
 
 
 def search_stop(stop, user_id, radius_miles=None):
@@ -120,7 +121,7 @@ def search_stop(stop, user_id, radius_miles=None):
     if radius != stop["radius_miles"]:
         execute("UPDATE tour_stops SET radius_miles = ? WHERE id = ?", (radius, stop["id"]))
     search_id = create_search(stop["place"], radius, json.loads(stop["categories"] or "[]"), user_id,
-                              tour_id=stop["tour_id"], stop_id=stop["id"])
+                              tour_id=stop["tour_id"], stop_id=stop["id"], high_end=bool(stop["high_end"]))
     submit(run_search, search_id)
     return search_id
 
@@ -133,11 +134,14 @@ def add_search_venues(search_id):
     search = query("SELECT * FROM searches WHERE id = ?", (search_id,), one=True)
     if search is None or not search["stop_id"] or not search["tour_id"]:
         return 0
+    # High-end-only stops take just the venues that look high-end (more qualify once their
+    # websites are read: see sourcing._add_high_end).
+    only = " AND tier = 'high'" if search["high_end"] else ""
     ids = [r["id"] for r in query("SELECT id FROM search_results WHERE search_id = ? AND skip_reason IS NULL "
-                                  "AND lead_id IS NULL", (search_id,))]
+                                  f"AND lead_id IS NULL{only}", (search_id,))]
     import_results(search_id, ids, user_id=search["created_by"], owner_id=None, log=False)
     lead_ids = [r["lead_id"] for r in query("SELECT lead_id FROM search_results WHERE search_id = ? "
-                                            "AND skip_reason IS NULL AND lead_id IS NOT NULL ORDER BY distance_miles",
+                                            f"AND skip_reason IS NULL AND lead_id IS NOT NULL{only} ORDER BY distance_miles",
                                             (search_id,))]
     added = add_leads(lead_ids, search["tour_id"], user_id=search["created_by"], stop_id=search["stop_id"],
                       automatic=True)

@@ -32,7 +32,8 @@ def index():
         elif not 0.5 <= radius <= max_radius:
             flash(f"Radius must be between 0.5 and {max_radius} miles.", "error")
         else:
-            search_id = create_search(location, radius, categories, g.user["id"], parse_tour_id(request.form.get("tour_id")))
+            search_id = create_search(location, radius, categories, g.user["id"], parse_tour_id(request.form.get("tour_id")),
+                                      high_end=request.form.get("high_end") == "1")
             submit(run_search, search_id)
             return redirect(url_for("sourcing.results", search_id=search_id))
     searches = query(
@@ -56,7 +57,7 @@ def results(search_id):
     if search is None:
         abort(404)
     category = request.args.get("category") or ""
-    show = request.args.get("show") or "all"
+    show = request.args.get("show") or ("high" if search["high_end"] else "all")
     show_skipped = show == "skipped"
     sql = "SELECT * FROM search_results WHERE search_id = ? AND skip_reason IS " + ("NOT NULL" if show_skipped else "NULL")
     args = [search_id]
@@ -65,6 +66,8 @@ def results(search_id):
         args.append(category)
     if show == "new":
         sql += " AND lead_id IS NULL"
+    elif show == "high":
+        sql += " AND tier = 'high'"
     elif show == "email":
         sql += " AND ((email IS NOT NULL AND email != '') OR (email_candidates IS NOT NULL AND email_candidates != '[]'))"
     rows = query(sql + " ORDER BY distance_miles", args)
@@ -76,7 +79,7 @@ def results(search_id):
     stats = query(
         "SELECT COUNT(*) AS total, SUM(lead_id IS NOT NULL) AS added, SUM(website IS NOT NULL) AS with_site, "
         "SUM(email IS NOT NULL OR (email_candidates IS NOT NULL AND email_candidates != '[]')) AS with_email, "
-        "SUM(email_candidates LIKE '%\"match\": \"best\"%') AS best_matches "
+        "SUM(email_candidates LIKE '%\"match\": \"best\"%') AS best_matches, SUM(tier = 'high') AS high_end "
         "FROM search_results WHERE search_id = ? AND skip_reason IS NULL", (search_id,), one=True)
     return render_template(
         "sourcing/results.html", search=search, results=rows, counts=counts, stats=stats,
@@ -112,7 +115,7 @@ def wider(search_id):
         flash(f"That's already as far as a search goes ({max_radius:g} miles).", "error")
         return redirect(url_for("sourcing.results", search_id=search_id))
     new_id = create_search(search["location_query"], radius, json.loads(search["categories"]), g.user["id"],
-                           search["tour_id"])
+                           search["tour_id"], high_end=bool(search["high_end"]))
     submit(run_search, new_id)
     flash(f"Searching {radius:g} miles around {search['location_query']}. Places you already have are marked "
           "“in CRM”; choose “Not in the CRM yet” to see just what's new.", "success")

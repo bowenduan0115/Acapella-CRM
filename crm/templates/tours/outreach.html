@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge with context %}
+{% from "_macros.html" import status_badge, tier_badge with context %}
 {% block title %}Reach out · {{ tour.name }}{% endblock %}
 {% macro look_again(rows) %}
   {% set with_site = rows | selectattr('website') | list %}
@@ -26,7 +26,7 @@
   <div class="panel-head"><div><h2 class="mb0">↩ They replied: answer them</h2><p class="small muted">Automatic follow-ups stopped when they wrote back.</p></div></div>
   {% for l in buckets.reply %}
   <div class="venue-line">
-    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>{{ tier_badge(l) }}
       <span class="sub">{{ [l.contact_name, l.email] | select | join(' · ') }}{% if l.last_reply_at %} · replied {{ l.last_reply_at | reltime }}{% endif %}</span></div>
     <div>{{ status_badge(l.status) }} <a class="btn small" href="{{ url_for('leads.detail', lead_id=l.id) }}#conversation">Open</a></div>
   </div>
@@ -56,7 +56,7 @@
     {% for l in buckets.ready %}
     <div class="venue-line">
       <label class="who inline"><input type="checkbox" class="ready-check" name="ids" value="{{ l.id }}" checked>
-        <span><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+        <span><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>{{ tier_badge(l) }}
         <span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %} · {{ [l.contact_name, l.contact_role] | select | join(', ') or 'general inbox' }}: {{ l.email }}</span></span></label>
     </div>
     {% endfor %}
@@ -72,7 +72,7 @@
   {% for l in buckets.call[:8] %}
   {% set people = l.people | fromjson %}
   <div class="venue-line">
-    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if people %} · ask for {{ people[0].name }} ({{ people[0].role }}){% endif %}</span></div>
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>{{ tier_badge(l) }}<span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if people %} · ask for {{ people[0].name }} ({{ people[0].role }}){% endif %}</span></div>
     <div class="small nowrap">{% if l.phone %}<a href="tel:{{ l.phone }}">☎ {{ l.phone }}</a>{% endif %}{% if l.contact_form_url %} · <a href="{{ l.contact_form_url | safe_url }}" target="_blank" rel="noopener">form ↗</a>{% endif %}</div>
   </div>
   {% endfor %}
@@ -86,7 +86,7 @@
   {{ look_again(buckets.nothing) }}
   {% for l in buckets.nothing %}
   <div class="venue-line">
-    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if not l.website %} · no website{% endif %}</span></div>
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>{{ tier_badge(l) }}<span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if not l.website %} · no website{% endif %}</span></div>
     <div class="small nowrap"><a href="https://www.google.com/search?q={{ (l.name ~ ' ' ~ (l.city or '') ~ ' ' ~ (l.state or '') ~ ' contact') | urlencode }}" target="_blank" rel="noopener">Search Google ↗</a>
       · <a href="{{ url_for('leads.edit', lead_id=l.id) }}">Add details</a>
       <form class="inline-form" method="post" action="{{ url_for('tours.remove_venue', tour_id=tour.id, lead_id=l.id) }}">{{ csrf_field() }}<input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}"><button class="x-btn" title="Take off this tour">✕</button></form></div>

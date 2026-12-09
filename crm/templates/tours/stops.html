@@ -20,6 +20,8 @@
       {% endfor %}
     </div>
   </div>
+  <label class="inline"><input type="checkbox" name="high_end" value="1"> 💎 <strong>High-end venues only</strong>
+    <span class="small muted">— private schools, upscale senior living, fine dining… (likely to have a budget). Others are still listed on the search page.</span></label>
 {% endmacro %}
 
 {% if not stops %}
@@ -37,7 +39,7 @@
     <div>
       <h3>📍 {{ s.place }}</h3>
       <div class="facts">
-        {{ tour_dates(s) or 'No dates' }} · within {{ '%g' % s.radius_miles }} mi ·
+        {{ tour_dates(s) or 'No dates' }} · within {{ '%g' % s.radius_miles }} mi ·{% if s.high_end %} 💎 high-end only ·{% endif %}
         {% for c in s.categories | fromjson %}{{ categories.get(c, c) }}{{ ', ' if not loop.last }}{% endfor %}
       </div>
       <div class="facts mt">

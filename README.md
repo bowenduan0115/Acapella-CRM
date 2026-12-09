@@ -9,6 +9,8 @@ A web app for your group to **find venues near any tour stop, email them, follow
 - **A schedule.** Booked gigs with dates and times, per tour and overall, exportable to any calendar.
 - **Everything is tracked.** Each venue has a pipeline stage (New → Contacted → Replied → In talks → Booked), an owner, notes, follow-up reminders, its full email thread and a timeline of every action. A team activity feed shows who did what.
 - **Built for a team.** Members get their own logins; admins manage members and settings.
+- **Scheduled, never sudden.** Emails are scheduled for the next workday morning in each venue's own time zone (weekends and holidays skipped). Before scheduling to several venues you see who gets what, a preview and the send times. Under Emails → Scheduled you can cancel a whole batch or one venue, or pause all sending.
+- **High-end filter.** Venues get a 💎 high-end or "tight budget" label from their name, map data and website (tuition, entrance fees, district websites, Title I…). Stops and searches can keep only high-end venues; lists filter by it. Rules are in `crm/venue_tiers.py`.
 - **Stays within email rules.** It enforces a sending window and a daily limit, and adds a mailing address and unsubscribe link to every email (as the US CAN-SPAM law requires). It never emails anyone who opted out.
 - **Safe to try.** Dry-run mode records emails without sending them until you connect the group account.
 
@@ -109,6 +111,7 @@ crm/
   tours.py           tours, stops, venues joining tours, gigs
   gigs.py            upcoming gigs and the calendar (.ics) export
   venue_rules.py     which places searches skip
+  venue_tiers.py     which venues count as high-end (likely budget) or tight budget
   enrich.py          finding emails on venue websites
   contact_roles.py   job titles the email finder looks for, per venue type
   mailer.py          composing/sending email, merge fields, unsubscribe
