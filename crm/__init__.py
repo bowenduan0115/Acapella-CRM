@@ -15,6 +15,9 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
+    if app.config["SECRET_KEY"] == "dev-only-change-me" and not app.config.get("TESTING"):
+        app.logger.warning("SECRET_KEY is not set. Set a random SECRET_KEY in .env before inviting your group.")
+
     db.init_app(app)
     csrf.init_app(app)
     _register_template_helpers(app)

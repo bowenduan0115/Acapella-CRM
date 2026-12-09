@@ -150,4 +150,5 @@ def test_inbox():
 def run_jobs():
     submit(run_all_jobs)
     flash("Checking the inbox and sending due emails now. Refresh in a moment to see the results.", "success")
-    return redirect(request.form.get("back") or url_for("settings.email"))
+    back = request.form.get("back") or ""
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("settings.email"))

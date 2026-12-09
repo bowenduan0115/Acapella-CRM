@@ -42,7 +42,7 @@ def index():
         "SELECT l.id, l.name, l.status, l.last_reply_at, u.name AS owner_name FROM leads l LEFT JOIN users u ON u.id = l.owner_id "
         "WHERE l.status = 'replied' ORDER BY l.last_reply_at DESC LIMIT 10"
     )
-    recent = _activity_query(limit=25)
+    recent = _activity_query(limit=12)
     return render_template(
         "dashboard.html", pipeline=pipeline, stats=stats, follow_ups=follow_ups, new_replies=new_replies,
         recent=recent, runs=last_runs(), imap_ok=imap_configured(),

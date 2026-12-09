@@ -1,0 +1,83 @@
+# How the CRM works (and how to change it)
+
+## The big picture
+
+```
+ Browser ──► Flask routes (crm/routes/*.py) ──► SQLite database (crm/db.py)
+                     │
+                     ├─► sourcing.py ──► OpenStreetMap (Nominatim + Overpass)
+                     ├─► enrich.py   ──► venue websites (finding emails)
+                     └─► mailer.py   ──► SMTP (sending)
+
+ Scheduler thread (scheduler.py), every 5 minutes:
+     jobs.run_all_jobs()
+        1. inbox.poll_inbox()     IMAP → log replies/bounces, stop sequences
+        2. outreach.process_due() send due campaign emails (window + daily limit)
+```
+
+Slow, one-off tasks (a map search, looking up emails on 50 websites) run in a small background thread pool via `jobs.submit(...)`, so pages stay fast.
+
+## Data model
+
+| Table | What it holds |
+|---|---|
+| `users` | Members: name, email, password hash, role (`admin`/`member`), active flag |
+| `settings` | Key/value group settings edited on the Settings page |
+| `searches` / `search_results` | Every map search and what it found (`lead_id` is set once a result becomes a lead) |
+| `leads` | Venues: contact info, pipeline `status`, `owner_id`, `email_status`, `opted_out`, reminder date |
+| `campaigns` / `campaign_steps` | Email sequences; each step has `delay_days`, `subject` (blank = reply in thread), `body` |
+| `enrollments` | A lead's progress through a campaign: `steps_sent`, `next_send_at`, `status`, `stop_reason` |
+| `messages` | Every email in or out, with Message-ID headers used for threading and matching replies |
+| `activities` | The timeline: every action by a member (`user_id`) or the system (`user_id` NULL) |
+| `job_runs` | Log of scheduler runs, shown under Settings → Email connection & jobs |
+
+**Rule of thumb:** whenever you change something about a lead, also call `activity.log(lead_id, kind, summary)` so it shows on the timeline.
+
+## Common changes
+
+### Add a new venue type to the map search
+1. `crm/constants.py`: add a label to `LEAD_CATEGORIES`, e.g. `"museum": "Museums"`.
+2. `crm/sourcing.py`: add OpenStreetMap tag filters to `SEARCH_FILTERS`, e.g. `"museum": [("tourism", "=", "museum")]`. Find tags at https://wiki.openstreetmap.org/wiki/Map_features.
+
+### Add a pipeline stage
+Add it to `LEAD_STATUSES` in `crm/constants.py` (the order there is the order on the dashboard). If automated follow-ups should stop when a lead reaches it, add it to `HUMAN_STATUSES` too. The dashboard grid assumes 7 stages, so adjust `.pipeline` in `static/style.css` if you add more.
+
+### Add a merge field for emails
+Add it to `MERGE_FIELDS` and `merge_context()` in `crm/mailer.py`.
+
+### Add a database column or table
+Append a new migration to `MIGRATIONS` in `crm/db.py`, and never edit an old one:
+```python
+MIGRATIONS = [
+    (1, MIGRATION_1),
+    (2, "ALTER TABLE leads ADD COLUMN fee_quoted INTEGER;"),
+]
+```
+It applies automatically the next time the app starts (or run `flask --app crm migrate`).
+
+### Add a page
+1. Add a route function to the matching file in `crm/routes/` (or create a new blueprint and register it in `crm/__init__.py`).
+2. Protect it with `@login_required` (or `@admin_required`).
+3. Create a template that starts with `{% extends "base.html" %}`. Every POST form needs `{{ csrf_field() }}`.
+4. Add a link in the sidebar in `templates/base.html` if needed.
+
+### Change sending behaviour
+`crm/outreach.py` → `process_due()` holds all the rules (window, daily cap, when to stop). Per-run batch size is `SENDS_PER_RUN` in `.env`.
+
+## Useful commands
+
+```bash
+flask --app crm run --debug     # run locally with auto-reload
+flask --app crm run-jobs        # check inbox + send due emails once
+flask --app crm create-admin    # make an admin from the terminal (e.g. if locked out)
+flask --app crm migrate         # apply database migrations
+pytest                          # run the tests
+```
+
+## Ideas for later
+
+- Google Places as an optional second data source (better coverage, needs an API key and billing)
+- Per-member sending (each person's own Gmail) instead of one group account
+- Booking details on a lead (date, fee, set length) and a calendar view of booked gigs
+- Email open/click tracking (often blocked by email apps, and it can hurt deliverability)
+- Tour planner: a list of cities with dates, running searches for each stop

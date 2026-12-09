@@ -335,7 +335,6 @@ def render_template_step(lead_id, step_id):
 @bp.route("/<int:lead_id>/email", methods=["POST"])
 @login_required
 def send_email(lead_id):
-    _get_lead(lead_id)
     lead = _get_lead(lead_id)
     subject = request.form.get("subject", "").strip()
     body = render(request.form.get("body", ""), merge_context(lead))
@@ -355,7 +354,8 @@ def send_email(lead_id):
     if msg["status"] == "failed":
         flash(f"Email failed to send: {msg['error']}", "error")
     else:
-        stop_enrollments(lead_id, "manual", user_id=g.user["id"]) if request.form.get("stop_sequence") else None
+        if request.form.get("stop_sequence"):
+            stop_enrollments(lead_id, "manual", user_id=g.user["id"])
         flash("Email recorded (dry run, not actually sent)." if msg["status"] == "dry_run" else "Email sent.", "success")
     return redirect(url_for("leads.detail", lead_id=lead_id) + "#conversation")
 
@@ -422,7 +422,7 @@ def bulk():
     ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
     action = request.form.get("action")
     back = request.form.get("back") or url_for("leads.index")
-    if not back.startswith("/"):
+    if not back.startswith("/") or back.startswith("//"):
         back = url_for("leads.index")
     if not ids:
         flash("Select at least one lead first.", "error")

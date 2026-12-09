@@ -31,7 +31,7 @@ class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-change-me")
     DATABASE = os.environ.get("DATABASE_PATH", os.path.join(BASE_DIR, "instance", "crm.sqlite3"))
     # Public URL of the app — used to build unsubscribe links in emails.
-    BASE_URL = os.environ.get("BASE_URL", "http://localhost:5000").rstrip("/")
+    BASE_URL = os.environ.get("BASE_URL", "http://localhost:5050").rstrip("/")
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
