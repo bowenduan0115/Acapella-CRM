@@ -131,3 +131,25 @@ def test_existing_database_gets_tours(tmp_path):
     conn = sqlite3.connect(path)
     assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] >= 2
     assert conn.execute("SELECT tour_id FROM searches").fetchone()[0] is None
+
+
+def test_select_all_matching_leads_across_pages(admin, app):
+    tour_id = make_tour(admin, "Connecticut")
+    for i in range(12):
+        make_lead(admin, name=f"CT Venue {i:02}", state="CT", email=f"v{i}@ct.org")
+    make_lead(admin, name="Boston Venue", state="MA", email="b@ma.org")
+    page = admin.get("/leads/?state=CT&per_page=10").data.decode()
+    assert "Select all 12 matching leads" in page  # 12 matches, only 10 on this page
+    # Only one box ticked, but "all matching" is on: every CT lead (both pages) joins the tour.
+    with app.app_context():
+        one = scalar("SELECT id FROM leads WHERE state = 'CT' LIMIT 1")
+    admin.post("/leads/bulk", data={"ids": [one], "action": "tour_add", "tour_id": tour_id,
+                                    "all_matching": "1", "filter_query": "state=CT&per_page=10"})
+    with app.app_context():
+        assert scalar("SELECT COUNT(*) FROM lead_tours WHERE tour_id = ?", (tour_id,)) == 12
+        assert scalar("SELECT COUNT(*) FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id WHERE l.state = 'MA'") == 0
+    # Without the flag, only ticked leads are affected.
+    admin.post("/leads/bulk", data={"ids": [one], "action": "tour_remove", "tour_id": tour_id,
+                                    "filter_query": "state=CT"})
+    with app.app_context():
+        assert scalar("SELECT COUNT(*) FROM lead_tours WHERE tour_id = ?", (tour_id,)) == 11

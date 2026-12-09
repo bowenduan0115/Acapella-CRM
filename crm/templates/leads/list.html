@@ -66,6 +66,16 @@
     <select name="status" data-for-action="status" hidden>{% for k, v in LEAD_STATUSES.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
     <button class="btn small">Apply</button>
   </div>
+  {% if total > leads | length %}
+  <input type="hidden" name="all_matching" value="" data-all-matching>
+  <input type="hidden" name="filter_query" value="{{ request.query_string.decode() }}">
+  <div class="select-matching small" data-select-matching data-total="{{ total }}" hidden>
+    <span data-when="page">All {{ leads | length }} leads on this page are selected.
+      <button type="button" class="linkish" data-select-matching-on>Select all {{ total }} matching leads</button></span>
+    <span data-when="all" hidden><strong>All {{ total }} matching leads are selected</strong>{{ ' (every page)' }}.
+      <button type="button" class="linkish" data-select-matching-off>Clear selection</button></span>
+  </div>
+  {% endif %}
   {% if leads %}
   <div class="table-scroll">
   <table>

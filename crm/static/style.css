@@ -166,3 +166,7 @@ a.badge.teal:hover { background: #c4ebe7; }
 /* Search results: other contacts found on a venue's site */
 .more-contacts summary { cursor: pointer; color: var(--muted); margin-top: .2rem; }
 .more-contacts > div { margin: .15rem 0 0 .9rem; }
+
+/* "Select all N matching leads" banner */
+.select-matching { padding: .5rem 1rem; background: #fff8e1; border-bottom: 1px solid var(--line); text-align: center; }
+.linkish { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; font-weight: 600; }

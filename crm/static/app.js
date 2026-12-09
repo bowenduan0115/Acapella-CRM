@@ -8,10 +8,39 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
   const counter = document.querySelector("[data-selected-count]");
+  // "Select all N matching": after ticking every box on a page, offer to select every lead
+  // that matches the filters, across all pages (the server works out which ones).
+  const matching = document.querySelector("[data-select-matching]");
+  const matchingFlag = document.querySelector("[data-all-matching]");
+  function setMatching(on) {
+    if (!matching) return;
+    matchingFlag.value = on ? "1" : "";
+    matching.querySelector('[data-when="page"]').hidden = on;
+    matching.querySelector('[data-when="all"]').hidden = !on;
+    updateCount();
+  }
   function updateCount() {
     if (!counter) return;
+    const boxes = document.querySelectorAll(counter.dataset.selectedCount);
     const n = document.querySelectorAll(counter.dataset.selectedCount + ":checked").length;
-    counter.textContent = n ? `${n} selected` : "";
+    const allMatching = matchingFlag && matchingFlag.value === "1";
+    counter.textContent = allMatching ? `${matching.dataset.total} selected` : (n ? `${n} selected` : "");
+    if (matching) {
+      const pageFull = boxes.length > 0 && n === boxes.length;
+      if (!pageFull && allMatching) setMatching(false);
+      matching.hidden = !pageFull;
+    }
+  }
+  if (matching) {
+    matching.querySelector("[data-select-matching-on]").addEventListener("click", () => setMatching(true));
+    matching.querySelector("[data-select-matching-off]").addEventListener("click", () => {
+      document.querySelectorAll(counter.dataset.selectedCount + ", [data-select-all]").forEach((cb) => { cb.checked = false; });
+      setMatching(false);
+      matching.hidden = true;
+    });
+    matching.closest("form").addEventListener("submit", (e) => {
+      if (matchingFlag.value === "1" && !confirm(`Apply this to all ${matching.dataset.total} matching leads?`)) e.preventDefault();
+    });
   }
   document.addEventListener("change", (e) => { if (e.target.matches("input[type=checkbox]")) updateCount(); });
 

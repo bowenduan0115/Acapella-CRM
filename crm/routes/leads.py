@@ -3,9 +3,11 @@ emailing, notes, bulk actions, CSV import/export."""
 import csv
 import io
 import json
+from urllib.parse import parse_qsl
 
 from flask import (Blueprint, Response, abort, flash, g, jsonify, redirect, render_template, request,
                    url_for)
+from werkzeug.datastructures import MultiDict
 
 from .. import activity
 from ..auth import active_users, is_admin, login_required
@@ -461,6 +463,10 @@ def delete(lead_id):
 @login_required
 def bulk():
     ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
+    if request.form.get("all_matching") == "1":
+        # "Select all N matching leads": every lead the list's filters match, on every page.
+        where, params = _filters(MultiDict(parse_qsl(request.form.get("filter_query", ""))))
+        ids = [r["id"] for r in query(f"SELECT l.id FROM leads l WHERE {where}", params)]
     action = request.form.get("action")
     back = request.form.get("back") or url_for("leads.index")
     if not back.startswith("/") or back.startswith("//"):
