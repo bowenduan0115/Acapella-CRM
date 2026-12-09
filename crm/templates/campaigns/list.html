@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Campaigns{% endblock %}
+{% block title %}Emails{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Campaigns</h1><p class="muted mb0">A campaign is a first email plus automatic follow-ups ("bumps"). It stops as soon as a lead replies.</p></div>
-  <div class="actions"><a class="btn" href="{{ url_for('campaigns.new') }}">＋ New campaign</a></div>
+  <div><h1>Emails</h1><p class="muted mb0">Each email sequence is a first email plus automatic follow-ups ("bumps"). It stops as soon as the venue replies. Write one per kind of venue.</p></div>
+  <div class="actions"><a class="btn" href="{{ url_for('campaigns.new') }}">＋ New email sequence</a></div>
 </div>
 <div class="panel tight">
   {% if campaigns %}
   <table>
-    <thead><tr><th>Campaign</th><th>Emails</th><th>Leads enrolled</th><th>Active now</th><th>Sent</th><th>Replied</th></tr></thead>
+    <thead><tr><th>Sequence</th><th>Emails</th><th>Venues</th><th>Active now</th><th>Sent</th><th>Replied</th></tr></thead>
     {% for c in campaigns %}
     <tr class="{{ 'dim' if not c.active }}">
       <td><a href="{{ url_for('campaigns.detail', campaign_id=c.id) }}"><strong>{{ c.name }}</strong></a>{% if not c.active %} <span class="badge gray">paused</span>{% endif %}
@@ -18,7 +18,7 @@
     </tr>
     {% endfor %}
   </table>
-  {% else %}<p class="empty">No campaigns yet. <a href="{{ url_for('campaigns.new') }}">Create one</a>.</p>{% endif %}
+  {% else %}<p class="empty">No email sequences yet. <a href="{{ url_for('campaigns.new') }}">Write one</a>.</p>{% endif %}
 </div>
 <p class="small muted">To send one: open a tour's <strong>Reach out</strong> tab and press “Start emailing” (or tick venues on the <a href="{{ url_for('leads.index') }}">Venues</a> list and choose “Start an email sequence”). Emails go out during the sending window set in Settings, a few at a time, and follow-ups stop as soon as someone replies.</p>
 {% endblock %}
