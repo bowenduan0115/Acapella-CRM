@@ -37,6 +37,19 @@ class SendError(Exception):
     pass
 
 
+HONORIFICS = {"mr", "mrs", "ms", "miss", "mx", "dr", "rev", "fr", "sr", "br", "prof"}
+
+
+def _first_name(contact):
+    """"Maria Lopez" -> "Maria"; "Ms. Lopez" -> "Ms. Lopez" (so "Hi Ms. Lopez," reads right)."""
+    words = contact.split()
+    if not words:
+        return ""
+    if words[0].rstrip(".").lower() in HONORIFICS and len(words) > 1:
+        return f"{words[0]} {words[-1]}"
+    return words[0]
+
+
 def merge_context(lead, settings=None):
     settings = settings or get_settings()
     sender = settings.get("sender_name") or settings.get("group_name")
@@ -44,7 +57,7 @@ def merge_context(lead, settings=None):
     signature = settings.get("signature") or f"{sender}\n{settings.get('group_name')}"
     return {
         "name": lead["name"] if lead is not None else "",
-        "first_name": contact.split()[0] if contact else "",
+        "first_name": _first_name(contact),
         "contact_name": contact,
         "city": (lead["city"] or "") if lead is not None else "",
         "state": (lead["state"] or "") if lead is not None else "",

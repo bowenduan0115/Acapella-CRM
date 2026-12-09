@@ -50,7 +50,10 @@ class SourcingError(Exception):
 
 
 def _user_agent():
-    return f"AcappellaCRM/1.0 (lead sourcing; contact: {current_app.config['OSM_CONTACT_EMAIL']})"
+    contact = current_app.config.get("OSM_CONTACT_EMAIL")
+    if contact:
+        return f"AcappellaCRM/1.0 (lead sourcing; contact: {contact})"
+    return "AcappellaCRM/1.0 (lead sourcing)"
 
 
 def geocode(location):

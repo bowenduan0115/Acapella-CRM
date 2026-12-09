@@ -80,7 +80,7 @@ def test_overpass_query_contains_radius_and_filters():
 def test_search_and_import_flow(admin, app, monkeypatch):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
     monkeypatch.setattr(sourcing, "overpass", lambda q: OVERPASS_ELEMENTS)
-    monkeypatch.setattr(enrich, "find_emails", lambda website, fetcher=None: ["events@mainlib.org"])
+    monkeypatch.setattr(enrich, "find_contacts", lambda website, category=None, fetcher=None: [{"email": "events@mainlib.org"}])
     resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"]})
     search_id = int(resp.location.rstrip("/").split("/")[-1])
     page = admin.get(f"/find/{search_id}").data.decode()
@@ -122,6 +122,127 @@ def test_find_emails_ranks_site_domain_and_role_addresses(app):
     assert "webmaster@oakschool.org" not in emails  # ignored prefix
     assert emails[-1] == "someone@gmail.com"  # off-domain address ranked last
     assert not any(e.endswith(".png") for e in emails)
+
+
+class PagesFetcher:
+    def __init__(self, pages):
+        self.pages = {url.rstrip("/"): (html, url) for url, html in pages.items()}
+        self.fetched = []
+
+    def get(self, url):
+        self.fetched.append(url.rstrip("/"))
+        return self.pages.get(url.rstrip("/"))
+
+
+SCHOOL_SITE = {
+    "https://oakhigh.org": (
+        '<a href="/athletics">Athletics</a> <a href="/contact">Contact us</a> '
+        '<a href="/staff-directory">Staff Directory</a> <a href="/fine-arts/choir">Choir</a> '
+        '<a href="/handbook.pdf">Handbook (Fine Arts)</a> <footer>info@oakhigh.org</footer>'),
+    "https://oakhigh.org/contact": '<p>Main office: <a href="mailto:office@oakhigh.org">office@oakhigh.org</a></p>',
+    "https://oakhigh.org/staff-directory": (
+        "<table>"
+        "<tr><td>John Smith</td><td>Principal</td><td><a href='mailto:jsmith@oakhigh.org'>Email</a></td></tr>"
+        "<tr><td>Tom Brown</td><td>Athletic Director</td><td>tbrown@oakhigh.org</td></tr>"
+        "<tr><td>Maria Lopez</td><td>Choir Director</td><td><a href='mailto:mlopez@oakhigh.org'>mlopez@oakhigh.org</a></td></tr>"
+        "</table>"),
+    "https://oakhigh.org/fine-arts/choir": (
+        "<h1>Oak High Choirs</h1><p>Questions? Main office: office@oakhigh.org. "
+        "Concert choir: Ms. Rivera, vocal music teacher, arivera@oakhigh.org</p>"),
+}
+
+
+def test_finder_prefers_choir_teacher_at_a_school(app):
+    with app.app_context():
+        contacts = enrich.find_contacts("oakhigh.org", category="school", fetcher=PagesFetcher(SCHOOL_SITE))
+    by_email = {c["email"]: c for c in contacts}
+    assert contacts[0]["email"] in ("mlopez@oakhigh.org", "arivera@oakhigh.org")
+    assert {contacts[0]["email"], contacts[1]["email"]} == {"mlopez@oakhigh.org", "arivera@oakhigh.org"}
+    assert by_email["mlopez@oakhigh.org"] == {"email": "mlopez@oakhigh.org", "name": "Maria Lopez",
+                                              "role": "Choir Director", "match": "best"}
+    assert by_email["arivera@oakhigh.org"]["name"] == "Ms. Rivera"
+    assert by_email["arivera@oakhigh.org"]["match"] == "best"
+    assert by_email["office@oakhigh.org"]["match"] == ""  # the paragraph's other address isn't the choir's
+    assert by_email["jsmith@oakhigh.org"]["name"] == "John Smith"
+    assert contacts[-1]["email"] == "tbrown@oakhigh.org"  # athletics ranked below everyone
+
+
+def test_finder_reads_the_right_pages_first(app):
+    links = enrich.contact_links(SCHOOL_SITE["https://oakhigh.org"], "https://oakhigh.org/", category="school")
+    assert links == ["https://oakhigh.org/fine-arts/choir", "https://oakhigh.org/staff-directory",
+                     "https://oakhigh.org/contact"]  # no athletics page, no PDF
+
+
+SENIOR_SITE = {
+    "https://sunrise.example.net": (
+        '<div class="team"><div class="card"><h3>Linda Park</h3><p>Life Enrichment Director</p>'
+        '<a href="mailto:lpark@sunrise.example.net">Email Linda</a></div>'
+        '<div class="card"><h3>Greg Hall</h3><p>Sales &amp; Admissions</p>'
+        '<a href="mailto:ghall@sunrise.example.net">Email Greg</a></div></div>'
+        '<p>General questions: info@sunrise.example.net</p>'),
+}
+
+
+def test_finder_prefers_life_enrichment_at_senior_living(app):
+    with app.app_context():
+        contacts = enrich.find_contacts("sunrise.example.net", category="senior_living",
+                                        fetcher=PagesFetcher(SENIOR_SITE))
+    assert [c["email"] for c in contacts] == ["lpark@sunrise.example.net", "info@sunrise.example.net",
+                                              "ghall@sunrise.example.net"]
+    assert contacts[0]["name"] == "Linda Park" and contacts[0]["role"] == "Life Enrichment Director"
+
+
+def test_finder_reads_several_people_in_one_block(app):
+    # Many sites list staff in one paragraph separated by line breaks.
+    html = ("<h1>Staff</h1><p>Director<br>Susan Griffiths<br><a href='mailto:sgriffiths@nhlib.net'>sgriffiths@nhlib.net</a>"
+            "<br><br>Adult Programming Coordinator<br>Pat Festa<br><a href='mailto:pfesta@nhlib.net'>pfesta@nhlib.net</a>"
+            "<br><br>Teen Librarian<br>Emily Tomlin<br><a href='mailto:etomlin@nhlib.net'>etomlin@nhlib.net</a></p>")
+    contacts = enrich.page_contacts(html, category="library", site="nhlib.net")
+    by_email = {c["email"]: c for c in contacts}
+    assert (by_email["sgriffiths@nhlib.net"]["name"], by_email["sgriffiths@nhlib.net"]["role"]) == ("Susan Griffiths", "Director")
+    assert by_email["pfesta@nhlib.net"]["match"] == "best"
+    assert by_email["pfesta@nhlib.net"]["name"] == "Pat Festa"
+    assert by_email["etomlin@nhlib.net"]["name"] == "Emily Tomlin"
+    assert enrich.rank_contacts(contacts)[0]["email"] == "pfesta@nhlib.net"
+
+
+def test_finder_does_not_invent_names(app):
+    html = ("<form><label>First Name</label><input><label>File Upload</label></form>"
+            "<p>Email us: <a href='mailto:info@school.org'>info@school.org</a></p>"
+            "<div><p>Ives Squared; Outreach Vehicles</p><a href='mailto:rm@school.org'>rm@school.org</a></div>")
+    contacts = enrich.page_contacts(html, category="library", site="school.org")
+    assert all(c["name"] == "" for c in contacts)  # no job title nearby, so no name is trusted
+
+
+def test_enrich_upgrades_auto_found_inbox_but_not_typed_emails(admin, app, monkeypatch):
+    contacts = [{"email": "mlopez@oakhigh.org", "name": "Maria Lopez", "role": "Choir Director", "match": "best"},
+                {"email": "info@oakhigh.org", "name": "", "role": "", "match": ""}]
+    monkeypatch.setattr(enrich, "find_contacts", lambda website, category=None, fetcher=None: contacts)
+    auto = make_lead(admin, name="Oak High", category="school", email="", contact_name="", website="oakhigh.org")
+    typed = make_lead(admin, name="Elm Middle", category="school", email="frontdesk@elm.org", contact_name="",
+                      website="elm.org")
+    with app.app_context():
+        from crm.db import execute
+        execute("UPDATE leads SET email = 'info@oakhigh.org', email_status = 'found' WHERE id = ?", (auto,))
+        enrich.enrich_lead(auto)
+        enrich.enrich_lead(typed)
+        a = query("SELECT * FROM leads WHERE id = ?", (auto,), one=True)
+        t = query("SELECT * FROM leads WHERE id = ?", (typed,), one=True)
+    assert (a["email"], a["contact_name"], a["contact_role"]) == ("mlopez@oakhigh.org", "Maria Lopez", "Choir Director")
+    assert t["email"] == "frontdesk@elm.org"  # typed in by a person: never replaced
+    page = admin.get(f"/leads/{typed}").data.decode()
+    assert "Maria Lopez, Choir Director" in page and "Good match" in page
+    admin.post(f"/leads/{typed}/use-email", data={"email": "mlopez@oakhigh.org"})
+    with app.app_context():
+        t = query("SELECT * FROM leads WHERE id = ?", (typed,), one=True)
+    assert (t["email"], t["contact_name"]) == ("mlopez@oakhigh.org", "Maria Lopez")
+
+
+def test_first_name_handles_titles(admin, app):
+    lead_id = make_lead(admin, contact_name="Ms. Rivera")
+    with app.app_context():
+        lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
+        assert render("Hi {{first_name|there}},", merge_context(lead)) == "Hi Ms. Rivera,"
 
 
 # --- Templates ------------------------------------------------------------------------

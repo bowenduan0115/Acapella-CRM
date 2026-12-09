@@ -61,7 +61,9 @@ class Config:
     NOMINATIM_URL = os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search")
     OVERPASS_URL = os.environ.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
     # OpenStreetMap asks for a contact address in the User-Agent of API users.
-    OSM_CONTACT_EMAIL = os.environ.get("OSM_CONTACT_EMAIL", "") or SMTP_USER or "admin@example.org"
+    # Left empty when none is configured: Nominatim rejects placeholder
+    # addresses such as admin@example.org with 403 Forbidden.
+    OSM_CONTACT_EMAIL = os.environ.get("OSM_CONTACT_EMAIL", "") or SMTP_USER or ""
     MAX_RESULTS_PER_CATEGORY = _int("MAX_RESULTS_PER_CATEGORY", 150)
     MAX_RADIUS_MILES = _int("MAX_RADIUS_MILES", 100)
 

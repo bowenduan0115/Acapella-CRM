@@ -3,7 +3,7 @@
 A web app for your group to **find venues near any tour stop, email them, follow up automatically, and track every conversation**: schools, libraries, retirement communities, restaurants, community centers and more.
 
 - **Find leads by radius.** Type a city (or ZIP) and a radius and pick venue types. The app searches free OpenStreetMap data and lists every match by distance. You choose which ones to add.
-- **Find emails.** Map data rarely includes email addresses, so the app reads each venue's own website to find one, preferring addresses like events@ or activities@. When none turns up, the lead is flagged so someone can call or use the venue's contact form.
+- **Find the right person's email.** Map data rarely includes email addresses, so the app reads each venue's own website (including staff directories) and looks for the person who'd book you: the choir or music teacher at a school, the life enrichment or activities director at a retirement community, the programming librarian at a library. Their name and title are saved on the lead. If no one like that is listed, it falls back to addresses like events@ or info@. When nothing turns up, the lead is flagged so someone can call or use the venue's contact form. You can change who it looks for in `crm/contact_roles.py`.
 - **Campaigns with automatic bumps.** A first email plus follow-ups (for example, after 5 and 12 days). Follow-ups arrive as replies in the same thread. Merge fields such as `{{name}}` and `{{first_name|there}}` personalize each email.
 - **Reply detection.** The app checks the group inbox and attaches replies to the right lead. A reply, a bounce or an unsubscribe stops the sequence immediately.
 - **Everything is tracked.** Each lead has a pipeline stage (New → Contacted → Replied → In talks → Booked), an owner, notes, follow-up reminders, its full email thread and a timeline of every action. A team activity feed shows who did what.
@@ -98,6 +98,7 @@ crm/
   auth.py            users, passwords, permissions
   sourcing.py        OpenStreetMap search
   enrich.py          finding emails on venue websites
+  contact_roles.py   job titles the email finder looks for, per venue type
   mailer.py          composing/sending email, merge fields, unsubscribe
   outreach.py        campaigns: enrolling leads, sending steps on schedule
   inbox.py           reading replies/bounces from the inbox

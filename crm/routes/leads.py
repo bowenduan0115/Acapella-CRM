@@ -11,7 +11,7 @@ from .. import activity
 from ..auth import active_users, is_admin, login_required
 from ..constants import HUMAN_STATUSES, LEAD_CATEGORIES, LEAD_STATUSES, category_label, status_label
 from ..db import execute, get_db, now_iso, query, scalar
-from ..enrich import enrich_lead, enrich_many
+from ..enrich import enrich_lead, enrich_many, stored_candidates
 from ..jobs import submit
 from ..mailer import MERGE_FIELDS, SendError, merge_context, render, send_to_lead, thread_for_reply
 from ..outreach import enroll_leads, stop_enrollments
@@ -222,7 +222,7 @@ def detail(lead_id):
         "leads/detail.html", lead=lead, owner=owner, messages=messages, timeline=timeline, enrollments=enrollments,
         campaigns=campaigns, templates=templates, users=active_users(), last_message=last,
         reply_subject=reply_subject, merge_fields=MERGE_FIELDS,
-        candidates=json.loads(lead["email_candidates"]) if lead["email_candidates"] else [],
+        candidates=stored_candidates(lead),
     )
 
 
@@ -401,6 +401,12 @@ def use_email(lead_id):
     if email and email != lead["email"]:
         execute("UPDATE leads SET email = ?, email_status = 'confirmed', updated_at = ? WHERE id = ?", (email, now_iso(), lead_id))
         activity.log(lead_id, "updated", f"Email: {email}")
+        # If the website showed who this address belongs to, make them the contact person.
+        picked = next((c for c in stored_candidates(lead) if c["email"] == email), None)
+        if picked and picked.get("name"):
+            execute("UPDATE leads SET contact_name = ?, contact_role = ? WHERE id = ?",
+                    (picked["name"], picked.get("role") or None, lead_id))
+            activity.log(lead_id, "updated", f"Contact: {picked['name']}" + (f", {picked['role']}" if picked.get("role") else ""))
     return redirect(url_for("leads.detail", lead_id=lead_id))
 
 

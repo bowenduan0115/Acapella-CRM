@@ -117,11 +117,13 @@
         {{ csrf_field() }}<button class="btn secondary small">🔍 {{ 'Find more emails on their website' if lead.email else 'Find email on their website' }}</button>
       </form>
       {% endif %}
-      {% if candidates | length > 1 or (candidates and candidates[0] != lead.email) %}
+      {% if candidates | length > 1 or (candidates and candidates[0].email != lead.email) %}
       <div class="mt small"><strong>Other addresses found on their site:</strong>
-        {% for c in candidates if c != lead.email %}
-        <form class="inline-form" method="post" action="{{ url_for('leads.use_email', lead_id=lead.id) }}">{{ csrf_field() }}<input type="hidden" name="email" value="{{ c }}">
-          <div>{{ c }} <button class="btn ghost small">Use this</button></div></form>
+        {% for c in candidates if c.email != lead.email %}
+        <form class="inline-form" method="post" action="{{ url_for('leads.use_email', lead_id=lead.id) }}">{{ csrf_field() }}<input type="hidden" name="email" value="{{ c.email }}">
+          <div>{{ c.email }}{% if c.name or c.role %} <span class="muted">· {{ [c.name, c.role] | select | join(', ') }}</span>{% endif %}
+            {% if c.match == 'best' %}<span class="badge green">Good match</span>{% endif %}
+            <button class="btn ghost small">Use this</button></div></form>
         {% endfor %}
       </div>
       {% endif %}
