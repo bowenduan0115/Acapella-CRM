@@ -17,11 +17,12 @@ def _search(admin, monkeypatch, contacts=CHOIR, **extra):
     monkeypatch.setattr(sourcing, "overpass", lambda q: OVERPASS_ELEMENTS)
     seen = []
 
-    def fake_find(website, category=None, fetcher=None):
+    def fake_find(website, *args, **kwargs):
         seen.append(website)
-        return contacts if "mainlib" in website else []
+        return {"contacts": contacts if "mainlib" in website else [],
+                "contact_form": "https://mainlib.org/contact" if "mainlib" in website else None}
 
-    monkeypatch.setattr(enrich, "find_contacts", fake_find)
+    monkeypatch.setattr(enrich, "find_site", fake_find)
     data = {"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"], **extra}
     resp = admin.post("/find/", data=data)
     return int(resp.location.rstrip("/").split("/")[-1]), seen
@@ -132,7 +133,7 @@ def test_real_finder_works_in_background_threads(admin, app, monkeypatch):
     pages = FakeFetcher.pages
     monkeypatch.setattr(enrich._Fetcher, "get", lambda self, url: pages.get(url.rstrip("/")))
     with app.app_context():
-        result = sourcing.ThreadPoolExecutor(1).submit(enrich.lookup, "www.oakschool.org", "school").result()
+        result = sourcing.ThreadPoolExecutor(1).submit(enrich.lookup, "www.oakschool.org", "school").result()["contacts"]
     assert result and result[0]["email"] in ("events@oakschool.org", "frontoffice@oakschool.org")
 
 

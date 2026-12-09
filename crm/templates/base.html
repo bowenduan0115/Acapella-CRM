@@ -18,6 +18,7 @@
       <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if ep == 'dashboard.index' }}">◧ Dashboard</a>
       <a href="{{ url_for('leads.index') }}" class="{{ 'active' if ep.startswith('leads.') }}">☰ Leads</a>
       <a href="{{ url_for('tours.index') }}" class="{{ 'active' if ep.startswith('tours.') }}">🗺 Tours</a>
+      <a href="{{ url_for('calls.index') }}" class="{{ 'active' if ep.startswith('calls.') }}">☎ Call list</a>
       <a href="{{ url_for('sourcing.index') }}" class="{{ 'active' if ep.startswith('sourcing.') }}">⌖ Find leads</a>
       <a href="{{ url_for('campaigns.index') }}" class="{{ 'active' if ep.startswith('campaigns.') }}">✉ Campaigns</a>
       <a href="{{ url_for('dashboard.activity_feed') }}" class="{{ 'active' if ep == 'dashboard.activity_feed' }}">⟲ Activity</a>

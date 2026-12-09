@@ -57,7 +57,8 @@ def results(search_id):
         abort(404)
     category = request.args.get("category") or ""
     show = request.args.get("show") or "all"
-    sql = "SELECT * FROM search_results WHERE search_id = ?"
+    show_skipped = show == "skipped"
+    sql = "SELECT * FROM search_results WHERE search_id = ? AND skip_reason IS " + ("NOT NULL" if show_skipped else "NULL")
     args = [search_id]
     if category:
         sql += " AND category = ?"
@@ -68,16 +69,20 @@ def results(search_id):
         sql += " AND ((email IS NOT NULL AND email != '') OR (email_candidates IS NOT NULL AND email_candidates != '[]'))"
     rows = query(sql + " ORDER BY distance_miles", args)
     counts = {r["category"]: r["n"] for r in query(
-        "SELECT category, COUNT(*) AS n FROM search_results WHERE search_id = ? GROUP BY category", (search_id,))}
+        "SELECT category, COUNT(*) AS n FROM search_results WHERE search_id = ? AND skip_reason IS NULL GROUP BY category",
+        (search_id,))}
+    skipped = query("SELECT skip_reason, COUNT(*) AS n FROM search_results WHERE search_id = ? AND skip_reason IS NOT NULL "
+                    "GROUP BY skip_reason ORDER BY n DESC", (search_id,))
     stats = query(
         "SELECT COUNT(*) AS total, SUM(lead_id IS NOT NULL) AS added, SUM(website IS NOT NULL) AS with_site, "
         "SUM(email IS NOT NULL OR (email_candidates IS NOT NULL AND email_candidates != '[]')) AS with_email, "
         "SUM(email_candidates LIKE '%\"match\": \"best\"%') AS best_matches "
-        "FROM search_results WHERE search_id = ?", (search_id,), one=True)
+        "FROM search_results WHERE search_id = ? AND skip_reason IS NULL", (search_id,), one=True)
     return render_template(
         "sourcing/results.html", search=search, results=rows, counts=counts, stats=stats,
         searched_categories=json.loads(search["categories"]), category=category, show=show,
         users=active_users(), tours=all_tours(), search_tour=get_tour(search["tour_id"]),
+        skipped=skipped, skipped_total=sum(r["n"] for r in skipped),
     )
 
 
@@ -94,7 +99,8 @@ def progress(search_id):
 @login_required
 def import_selected(search_id):
     if request.form.get("all_new"):
-        ids = [r["id"] for r in query("SELECT id FROM search_results WHERE search_id = ? AND lead_id IS NULL", (search_id,))]
+        ids = [r["id"] for r in query("SELECT id FROM search_results WHERE search_id = ? AND lead_id IS NULL "
+                                      "AND skip_reason IS NULL", (search_id,))]
     else:
         ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
     owner = request.form.get("owner_id")
@@ -120,7 +126,7 @@ def import_selected(search_id):
         f"AND lead_id IN ({','.join('?' * len(created))})", (search_id, *created))]
     if needs:
         submit(enrich_many, needs, user_id=g.user["id"])
-    pending = scalar(f"SELECT COUNT(*) FROM search_results WHERE search_id = ? AND lookup_status = 'pending' "
+    pending = scalar(f"SELECT COUNT(*) FROM search_results WHERE search_id = ? AND lookup_status IN ('pending', 'deep') "
                      f"AND lead_id IN ({','.join('?' * len(created))})", (search_id, *created))
     flash(f"Added {len(created)} lead{'s' if len(created) != 1 else ''} to "
           + (f"the tour “{tour['name']}”" if tour else "the pipeline")

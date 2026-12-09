@@ -22,9 +22,9 @@ def create_app(test_config=None):
     csrf.init_app(app)
     _register_template_helpers(app)
 
-    from .routes import auth, campaigns, dashboard, leads, public, settings, sourcing, tours
+    from .routes import auth, calls, campaigns, dashboard, leads, public, settings, sourcing, tours
 
-    for module in (auth, dashboard, leads, tours, sourcing, campaigns, settings, public):
+    for module in (auth, dashboard, leads, calls, tours, sourcing, campaigns, settings, public):
         app.register_blueprint(module.bp)
 
     from . import jobs

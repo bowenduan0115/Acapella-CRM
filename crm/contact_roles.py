@@ -125,3 +125,24 @@ def roles_for(category):
     best = list(roles.get("best", [])) + list(DEFAULT_ROLES["best"])
     good = [r for r in list(roles.get("good", [])) + DEFAULT_ROLES["good"] if r not in best]
     return {"best": list(dict.fromkeys(best)), "good": list(dict.fromkeys(good))}
+
+
+# For the call list: who to ask for when you phone the front desk.
+ASK_FOR = {
+    "school": "the choir or music teacher (or fine arts chair)",
+    "college": "the choral director or student activities office",
+    "senior_living": "the activities or life enrichment director",
+    "library": "whoever plans adult or community programs",
+    "community_center": "the program director",
+    "worship": "the music director",
+    "arts_venue": "whoever books performances or community events",
+    "restaurant": "the manager who books live music or events",
+    "cafe": "the owner or manager",
+    "bar": "whoever books live music",
+    "hospital": "volunteer services or the patient experience office",
+    "event_venue": "the events coordinator",
+}
+
+
+def ask_for(category):
+    return ASK_FOR.get(category or "", "whoever books events or entertainment")

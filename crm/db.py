@@ -213,11 +213,21 @@ ALTER TABLE searches ADD COLUMN emails_total INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE searches ADD COLUMN emails_checked INTEGER NOT NULL DEFAULT 0;
 """
 
+# Searches skip places you'd almost never gig at (venue_rules.py) but keep them,
+# with the reason, so they can be reviewed. Website lookups also note a venue's
+# contact form, for the call list.
+MIGRATION_4 = """
+ALTER TABLE search_results ADD COLUMN skip_reason TEXT;      -- NULL = shown; otherwise why it was skipped
+ALTER TABLE search_results ADD COLUMN contact_form_url TEXT;
+ALTER TABLE leads ADD COLUMN contact_form_url TEXT;
+"""
+
 # Append new migrations here: (version_number, sql). Never edit old ones.
 MIGRATIONS = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
+    (4, MIGRATION_4),
 ]
 
 

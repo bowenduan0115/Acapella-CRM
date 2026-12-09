@@ -67,6 +67,9 @@ class Config:
     MAX_RESULTS_PER_CATEGORY = _int("MAX_RESULTS_PER_CATEGORY", 150)
     # Websites read at the same time when a search looks up emails (each one is a different venue's site).
     EMAIL_LOOKUP_WORKERS = _int("EMAIL_LOOKUP_WORKERS", 8)
+    # When a site's normal pages show nobody useful, open them in a real (headless) browser too, for
+    # staff directories built with JavaScript. Needs `playwright install chromium`; slower when on.
+    RENDER_PAGES = _bool("RENDER_PAGES", True)
     MAX_RADIUS_MILES = _int("MAX_RADIUS_MILES", 100)
 
     # --- Background jobs ---------------------------------------------------

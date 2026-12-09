@@ -15,9 +15,12 @@ name and title are saved on the lead when found.
 
 It respects robots.txt and only looks at a handful of pages per site.
 """
+import html as html_lib
+import io
 import json
 import logging
 import re
+import threading
 from urllib import robotparser
 from urllib.parse import urljoin, urlparse
 
@@ -58,6 +61,22 @@ TITLE_WORDS = ["director", "coordinator", "manager", "teacher", "administrator",
                "chaplain", "therapist", "leader", "liaison", "professor", "lecturer"]
 MAX_EXTRA_PAGES = 6
 MAX_BYTES = 2_000_000
+MAX_PDF_BYTES = 5_000_000
+MAX_PDF_PAGES = 30
+MAX_PDFS = 2
+MAX_DISTRICT_PAGES = 2
+MAX_RENDERED_PAGES = 4
+RENDER_WAIT_MS = 2500
+# Browsers running at once across all lookups (each uses ~150 MB of memory).
+_render_slots = threading.BoundedSemaphore(3)
+# Off-site staff directories worth following from a school's site (district pages).
+DISTRICT_HOST_RE = re.compile(r"(k12|school|district|boe|isd|usd|ps\.|\.edu$)", re.I)
+VENUE_STOPWORDS = {
+    "the", "of", "and", "at", "for", "a", "an", "school", "schools", "elementary", "middle", "high", "academy",
+    "magnet", "charter", "community", "public", "library", "branch", "center", "centre", "senior", "living",
+    "college", "university", "church", "st", "saint", "inc", "llc", "interdistrict", "intermediate", "learning",
+    "memorial", "regional", "new", "upper", "lower", "day", "country",
+}
 CARD_MAX_CHARS = 500  # a staff "card" (name, title, email) is short; longer means we've climbed too far
 
 # Points used to rank addresses (higher = better).
@@ -139,6 +158,110 @@ class _Fetcher:
             return content.decode(resp.encoding or "utf-8", errors="replace"), resp.url
         except requests.RequestException:
             return None
+
+    def get_pdf(self, url):
+        """A PDF's bytes (staff lists are often posted as PDFs), or None."""
+        if not self.allowed(url):
+            return None
+        try:
+            resp = self.session.get(url, timeout=self.timeout * 2, stream=True)
+            kind = resp.headers.get("Content-Type", "")
+            if resp.status_code != 200 or ("pdf" not in kind and not url.lower().split("?")[0].endswith(".pdf")):
+                return None
+            data = resp.raw.read(MAX_PDF_BYTES + 1, decode_content=True)
+            return data if len(data) <= MAX_PDF_BYTES else None
+        except requests.RequestException:
+            return None
+
+
+class _Renderer:
+    """Opens pages in a real (headless) browser, for sites that build their staff
+    directory with JavaScript after the page loads. Started only when needed;
+    use from one thread and close() when done."""
+
+    def __init__(self, user_agent, timeout_ms=15000):
+        self.user_agent = user_agent
+        self.timeout_ms = timeout_ms
+        self._pw = self._browser = None
+        self._holding_slot = False
+
+    @staticmethod
+    def available():
+        try:
+            import playwright.sync_api  # noqa: F401
+            return True
+        except ImportError:
+            return False
+
+    def get(self, url):
+        try:
+            if self._browser is None:
+                from playwright.sync_api import sync_playwright
+
+                _render_slots.acquire()
+                self._holding_slot = True
+                self._pw = sync_playwright().start()
+                self._browser = self._pw.chromium.launch()
+            page = self._browser.new_page(user_agent=self.user_agent)
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+                page.wait_for_timeout(RENDER_WAIT_MS)
+                return page.content(), page.url
+            finally:
+                page.close()
+        except Exception:  # no browser installed, timeout, crash: just no result
+            logging.getLogger(__name__).info("Couldn't render %s", url, exc_info=True)
+            return None
+
+    def close(self):
+        try:
+            if self._browser is not None:
+                self._browser.close()
+            if self._pw is not None:
+                self._pw.stop()
+        except Exception:
+            pass
+        finally:
+            self._browser = self._pw = None
+            if self._holding_slot:
+                _render_slots.release()
+                self._holding_slot = False
+
+
+def pdf_text(data):
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    return "\n".join((p.extract_text() or "") for p in reader.pages[:MAX_PDF_PAGES])
+
+
+def _text_as_html(text):
+    return "<div>" + "<br>".join(html_lib.escape(line) for line in text.splitlines()) + "</div>"
+
+
+def has_contact_form(html):
+    """Does the page have a message form (a text box for writing to them), not just a search box?"""
+    soup = BeautifulSoup(html, "html.parser")
+    for form in soup.find_all("form"):
+        if form.get("role") == "search" or "search" in " ".join(form.get("class", [])).lower():
+            continue
+        if form.find("textarea") is not None:
+            return True
+    return False
+
+
+def venue_words(name):
+    """Distinctive words of a venue's name ("Fair Haven School" -> ["fair", "haven"])."""
+    words = [w for w in re.findall(r"[a-z0-9']+", (name or "").lower()) if w not in VENUE_STOPWORDS and len(w) > 2]
+    return words[:3]
+
+
+def _mentions_venue(text, words):
+    if not words:
+        return True
+    text = text.lower()
+    hits = sum(1 for w in words if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", text))
+    return hits >= min(2, len(words))
 
 
 # --- Matching job titles -------------------------------------------------------
@@ -376,17 +499,23 @@ def _describe(email, context, roles, site, banned):
     return {"email": email, "name": name, "role": role, "match": match, "score": score}
 
 
-def page_contacts(html, category=None, site=""):
-    """Every address on one page, each with name/role/match/score."""
+def page_contacts(html, category=None, site="", require_words=None):
+    """Every address on one page, each with name/role/match/score.
+    With require_words (a district-wide directory), only people listed with this venue's name count."""
     page = _Page(html)
     roles = roles_for(category)
     banned = _not_name_words()
     found = {}
     for email, el in page.locations():
-        info = _describe(email, page.context(email, el), roles, site, banned)
+        context = page.context(email, el)
+        if require_words is not None and not _mentions_venue(context, require_words):
+            continue
+        info = _describe(email, context, roles, site, banned)
         if email not in found or info["score"] > found[email]["score"] or (
                 info["score"] == found[email]["score"] and info["name"] and not found[email]["name"]):
             found[email] = info
+    if require_words is not None:
+        return list(found.values())
     # Addresses we couldn't place (e.g. only inside a script) still count, without context.
     return [found.get(e) or _describe(e, "", roles, site, banned) for e in page.emails]
 
@@ -433,24 +562,65 @@ def contact_links(html, base_url, category=None):
     return [url for _, url in scored[:MAX_EXTRA_PAGES]]
 
 
+def _label(a, parsed):
+    return re.sub(r"[-_/.?=&]+", " ", a.get_text(" ") + " " + parsed.path + " " + parsed.query).lower()
+
+
+def pdf_links(html, base_url, category=None):
+    """PDFs that look like staff lists ("Faculty & Staff Directory.pdf"), on any host."""
+    soup = BeautifulSoup(html, "html.parser")
+    roles = roles_for(category)
+    links = []
+    for a in soup.find_all("a", href=True):
+        url = urljoin(base_url, a["href"]).split("#")[0]
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.path.lower().endswith(".pdf") or url in links:
+            continue
+        label = _label(a, parsed)
+        if _find_phrase(label, DIRECTORY_HINTS + roles["best"]) and not _find_phrase(label, AVOID_ROLES + SKIPPED_PAGE_WORDS):
+            links.append(url)
+    return links[:MAX_PDFS]
+
+
+def district_links(html, base_url):
+    """A school site's links to its district's staff directory (another site)."""
+    soup = BeautifulSoup(html, "html.parser")
+    site = _registrable(urlparse(base_url).netloc)
+    links = []
+    for a in soup.find_all("a", href=True):
+        url = urljoin(base_url, a["href"]).split("#")[0]
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or _registrable(parsed.netloc) == site or url in links:
+            continue
+        if not DISTRICT_HOST_RE.search(parsed.netloc):
+            continue
+        label = _label(a, parsed)
+        if _find_phrase(label, ["staff directory", "directory", "faculty", "staff"]):
+            links.append(url)
+    return links[:MAX_DISTRICT_PAGES]
+
+
 def rank_contacts(contacts):
     return sorted(contacts, key=lambda c: -c["score"])
 
 
-def find_contacts(website, category=None, fetcher=None):
-    """Read the venue's site and return ranked contacts:
-    [{"email", "name", "role", "match": "best"|"good"|""}, ...]"""
+def find_site(website, category=None, fetcher=None, renderer=None, venue_name=None):
+    """Read the venue's site and return {"contacts": ranked contacts, "contact_form": url or None}.
+
+    Contacts: [{"email", "name", "role", "match": "best"|"good"|""}, ...]. Reads the homepage and its
+    most promising pages; staff-list PDFs; for schools, the district's staff directory (keeping only
+    people listed with this school's name). If that finds nobody matching, and a `renderer` is given,
+    pages are opened again in a real browser, for directories built with JavaScript.
+    """
+    empty = {"contacts": [], "contact_form": None}
     url = _normalize_url(website)
     if not url:
-        return []
+        return empty
     fetcher = fetcher or _Fetcher(user_agent())
-    page = fetcher.get(url)
-    if page is None:
-        return []
-    html, final_url = page
-    site = _registrable(urlparse(final_url).netloc)
-    found = {}
-    order = []
+    found, order = {}, []
+    state = {"form": None}
+    words = venue_words(venue_name)
+    start_path = urlparse(url).path.rstrip("/")
 
     def merge(contacts):
         for c in contacts:
@@ -460,13 +630,84 @@ def find_contacts(website, category=None, fetcher=None):
             if old is None or c["score"] > old["score"] or (c["score"] == old["score"] and c["name"] and not old["name"]):
                 found[c["email"]] = c
 
-    merge(page_contacts(html, category, site))
-    for link in contact_links(html, final_url, category):
+    def read(html, page_url, site):
+        # A venue that lives inside a bigger site (a school's pages on its district's site, a library
+        # on a college site): pages outside its own section only count for people listed with its name.
+        path = urlparse(page_url).path
+        outside = bool(start_path) and not path.startswith(start_path)
+        contacts = page_contacts(html, category, site, require_words=words if outside and words else None)
+        merge(contacts)
+        if state["form"] is None and has_contact_form(html):
+            state["form"] = page_url
+        return len(contacts)
+
+    page = fetcher.get(url)
+    rendered_home = False
+    if page is None and renderer is not None:
+        page, rendered_home = renderer.get(url), True
+    if page is None:
+        return empty
+    html, final_url = page
+    site = _registrable(urlparse(final_url).netloc)
+    home_count = read(html, final_url, site)
+
+    links = contact_links(html, final_url, category)
+    # Pages that showed (almost) nobody: candidates for a second look in a real browser.
+    empty_pages = [] if home_count > 1 or rendered_home else [final_url]
+    for link in links:
         extra = fetcher.get(link)
-        if extra:
-            merge(page_contacts(extra[0], category, site))
+        if extra is None or read(extra[0], extra[1] if len(extra) > 1 else link, site) <= 1:
+            empty_pages.append(link)
+
+    get_pdf = getattr(fetcher, "get_pdf", None)
+    if get_pdf is not None:
+        for link in pdf_links(html, final_url, category):
+            data = get_pdf(link)
+            if data:
+                try:
+                    merge(page_contacts(_text_as_html(pdf_text(data)), category, site))
+                except Exception:  # unreadable PDF
+                    logging.getLogger(__name__).info("Couldn't read PDF %s", link, exc_info=True)
+
+    if category == "school":
+        for link in district_links(html, final_url):
+            extra = fetcher.get(link)
+            if extra:
+                merge(page_contacts(extra[0], category, site, require_words=words or None))
+
+    nobody_matched = not any(c["match"] for c in found.values())
+    if renderer is not None and nobody_matched:
+        rendered = 0
+        # Staff/role pages first (most likely to list people), the homepage last.
+        targets = list(dict.fromkeys([p for p in empty_pages if p != final_url] + [p for p in empty_pages if p == final_url]))
+        if not links and not rendered_home:
+            # Menus built with JavaScript: the static homepage showed no useful links. Look again.
+            home = renderer.get(final_url)
+            rendered += 1
+            if home is None:
+                targets = []  # the site won't load in a browser (slow or blocking): don't keep trying
+            else:
+                read(home[0], home[1], site)
+                targets += [l for l in contact_links(home[0], home[1], category) if l not in targets]
+        for link in targets:
+            if rendered >= MAX_RENDERED_PAGES:
+                break
+            if link == final_url and rendered_home:
+                continue
+            got = renderer.get(link)
+            rendered += 1
+            if got is None:
+                break  # slow or blocking site: one failure is enough
+            read(got[0], got[1], site)
+
     ranked = rank_contacts([found[e] for e in order])
-    return [{k: c[k] for k in ("email", "name", "role", "match")} for c in ranked]
+    return {"contacts": [{k: c[k] for k in ("email", "name", "role", "match")} for c in ranked],
+            "contact_form": state["form"]}
+
+
+def find_contacts(website, category=None, fetcher=None, renderer=None, venue_name=None):
+    """Ranked contacts found on the venue's site (see find_site)."""
+    return find_site(website, category, fetcher, renderer, venue_name)["contacts"]
 
 
 def find_emails(website, fetcher=None, category=None):
@@ -500,14 +741,24 @@ def normalize_candidates(candidates):
              "match": c.get("match", "")} for c in candidates]
 
 
-def lookup(website, category=None, user_agent=None):
-    """Thread-safe lookup for one website (no app context needed): ranked contacts, or [] on any error."""
+def lookup(website, category=None, user_agent=None, render=False, venue_name=None):
+    """Thread-safe lookup for one website (no app context needed).
+    Returns {"contacts": [...], "contact_form": url or None}; empty on any error."""
     fetcher = _Fetcher(user_agent or "AcappellaCRM/1.0")
+    renderer = _Renderer(user_agent or "AcappellaCRM/1.0") if render and _Renderer.available() else None
+    if renderer is not None:
+        # Respect robots.txt in the browser too.
+        get = renderer.get
+        renderer.get = lambda url: get(url) if fetcher.allowed(url) else None
     try:
-        return normalize_candidates(find_contacts(website, category=category, fetcher=fetcher))
+        result = find_site(website, category=category, fetcher=fetcher, renderer=renderer, venue_name=venue_name)
+        return {"contacts": normalize_candidates(result["contacts"]), "contact_form": result["contact_form"]}
     except Exception:  # never let one bad site break a batch
         logging.getLogger(__name__).exception("Email lookup failed for %s", website)
-        return []
+        return {"contacts": [], "contact_form": None}
+    finally:
+        if renderer is not None:
+            renderer.close()
 
 
 def user_agent():
@@ -525,12 +776,18 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
             execute("UPDATE leads SET email_status = 'not_found' WHERE id = ?", (lead_id,))
             activity.log(lead_id, "email_not_found", "No website on file to look for an email", user_id=user_id)
         return []
-    try:
-        candidates = find_contacts(lead["website"], category=lead["category"], fetcher=fetcher)
-    except Exception:  # never let one bad site break a batch
-        current_app.logger.exception("Email lookup failed for lead %s", lead_id)
-        candidates = []
-    return apply_candidates(lead_id, normalize_candidates(candidates), user_id=user_id)
+    if fetcher is not None:  # tests
+        try:
+            result = find_site(lead["website"], category=lead["category"], fetcher=fetcher, venue_name=lead["name"])
+        except Exception:
+            current_app.logger.exception("Email lookup failed for lead %s", lead_id)
+            result = {"contacts": [], "contact_form": None}
+    else:
+        result = lookup(lead["website"], lead["category"], user_agent(),
+                        render=current_app.config.get("RENDER_PAGES", True), venue_name=lead["name"])
+    if result.get("contact_form"):
+        execute("UPDATE leads SET contact_form_url = ? WHERE id = ?", (result["contact_form"], lead_id))
+    return apply_candidates(lead_id, normalize_candidates(result["contacts"]), user_id=user_id)
 
 
 def apply_candidates(lead_id, candidates, user_id=None):

@@ -170,3 +170,13 @@ a.badge.teal:hover { background: #c4ebe7; }
 /* "Select all N matching leads" banner */
 .select-matching { padding: .5rem 1rem; background: #fff8e1; border-bottom: 1px solid var(--line); text-align: center; }
 .linkish { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; font-weight: 600; }
+.skipped-note { padding: .6rem 1rem; background: #f7f7f5; }
+
+/* Call list */
+.call-card { border-top: 1px solid var(--line); padding: .8rem 0; }
+.call-card:first-of-type { border-top: 0; }
+.call-head { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; align-items: flex-start; margin-bottom: .3rem; }
+.call-actions { display: flex; gap: .35rem; flex-wrap: wrap; }
+.call-log { margin-top: .4rem; }
+.call-log summary { cursor: pointer; color: var(--accent, #2563eb); font-weight: 600; }
+.call-log form { margin-top: .6rem; padding: .75rem; background: #fbfaf8; border-radius: 8px; }

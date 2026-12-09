@@ -21,6 +21,7 @@ from flask import current_app
 
 from . import activity
 from .constants import LEAD_CATEGORIES
+from .venue_rules import skip_reason
 from .db import execute, get_db, now_iso, query
 
 # category key -> list of (tag, operator, value). "=" is exact, "~" is a regex.
@@ -32,6 +33,7 @@ SEARCH_FILTERS = {
         ("amenity", "=", "nursing_home"),
         ("social_facility", "~", "^(nursing_home|assisted_living)$"),
         ("social_facility:for", "=", "senior"),
+        ("community_centre:for", "~", "senior"),
     ],
     "restaurant": [("amenity", "=", "restaurant")],
     "cafe": [("amenity", "=", "cafe")],
@@ -183,12 +185,16 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
                 "phone": tags.get("phone") or tags.get("contact:phone"),
                 "website": _clean_url(tags.get("website") or tags.get("contact:website") or tags.get("url")),
                 "email": (tags.get("email") or tags.get("contact:email") or "").split(";")[0].strip().lower() or None,
+                "skip_reason": skip_reason(name, category, tags),
             }
         )
     places.sort(key=lambda p: p["distance_miles"])
-    # Keep the closest N per category so huge radii don't flood the list.
+    # Keep the closest N per category so huge radii don't flood the list (skipped places don't count).
     counts, kept = {}, []
     for place in places:
+        if place["skip_reason"]:
+            kept.append(place)
+            continue
         counts[place["category"]] = counts.get(place["category"], 0) + 1
         if counts[place["category"]] <= max_per_category:
             kept.append(place)
@@ -218,14 +224,16 @@ def run_search(search_id):
             existing = conn.execute("SELECT id FROM leads WHERE osm_key = ?", (p["osm_key"],)).fetchone()
             conn.execute(
                 "INSERT INTO search_results (search_id, osm_key, name, category, address, city, state, postcode, "
-                "lat, lon, distance_miles, phone, website, email, lead_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "lat, lon, distance_miles, phone, website, email, lead_id, skip_reason) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     search_id, p["osm_key"], p["name"], p["category"], p["address"], p["city"], p["state"],
                     p["postcode"], p["lat"], p["lon"], p["distance_miles"], p["phone"], p["website"], p["email"],
-                    existing["id"] if existing else None,
+                    existing["id"] if existing else None, p.get("skip_reason"),
                 ),
             )
-        conn.execute("UPDATE searches SET status = 'finding_emails', result_count = ? WHERE id = ?", (len(places), search_id))
+        shown = sum(1 for p in places if not p.get("skip_reason"))
+        conn.execute("UPDATE searches SET status = 'finding_emails', result_count = ? WHERE id = ?", (shown, search_id))
         conn.commit()
     except Exception as exc:  # store any failure so the page can show it
         message = str(exc) if isinstance(exc, SourcingError) else f"Unexpected error: {exc}"
@@ -253,29 +261,74 @@ def find_result_emails(search_id):
         "OR email_status != 'missing')", (search_id,))
     execute(
         "UPDATE search_results SET lookup_status = 'pending' WHERE search_id = ? AND lookup_status IS NULL "
-        "AND website IS NOT NULL AND website != ''", (search_id,))
+        "AND website IS NOT NULL AND website != '' AND skip_reason IS NULL", (search_id,))
     execute("UPDATE search_results SET lookup_status = 'done' WHERE search_id = ? AND lookup_status IS NULL "
-            "AND (website IS NULL OR website = '')", (search_id,))
-    rows = query("SELECT id, website, category FROM search_results WHERE search_id = ? AND lookup_status = 'pending' "
+            "AND (website IS NULL OR website = '') AND skip_reason IS NULL", (search_id,))
+    rows = query("SELECT id, name, website, category FROM search_results WHERE search_id = ? AND lookup_status = 'pending' "
                  "ORDER BY distance_miles", (search_id,))
     execute("UPDATE searches SET emails_total = ?, emails_checked = 0 WHERE id = ?", (len(rows), search_id))
     if not rows:
         return
     agent = enrich.user_agent()
     workers = max(1, current_app.config.get("EMAIL_LOOKUP_WORKERS", 8))
+
+    # Pass 1 (quick): read each website's pages. Results show up within a minute or so.
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="crm-email") as pool:
-        futures = {pool.submit(enrich.lookup, r["website"], r["category"], agent): r["id"] for r in rows}
+        futures = {pool.submit(enrich.lookup, r["website"], r["category"], agent, False, r["name"]): r["id"] for r in rows}
         for future in as_completed(futures):
             result_id = futures[future]
-            candidates = future.result()
-            execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ? WHERE id = ?",
-                    (json.dumps(candidates), result_id), commit=False)
+            result = future.result()
+            candidates = result["contacts"]
+            execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ?, contact_form_url = ? WHERE id = ?",
+                    (json.dumps(candidates), result["contact_form"], result_id), commit=False)
             execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
             # Added to the CRM while we were still looking? Give the lead what we found.
             lead = query("SELECT l.id, l.email_candidates FROM search_results r JOIN leads l ON l.id = r.lead_id "
                          "WHERE r.id = ?", (result_id,), one=True)
             if lead and lead["email_candidates"] is None:
+                if result["contact_form"]:
+                    execute("UPDATE leads SET contact_form_url = COALESCE(contact_form_url, ?) WHERE id = ?",
+                            (result["contact_form"], lead["id"]))
                 enrich.apply_candidates(lead["id"], candidates, user_id=None)
+
+    # Pass 2 (closer look): where nobody useful turned up, open the pages in a real browser, for
+    # staff directories built with JavaScript. Slower, so it runs after everything else is shown.
+    if not (current_app.config.get("RENDER_PAGES", True) and enrich._Renderer.available()):
+        return
+    ids = [r["id"] for r in rows]
+    weak = query(f"SELECT id, name, website, category, email_candidates, contact_form_url FROM search_results "
+                 f"WHERE id IN ({','.join('?' * len(ids))}) AND email_candidates NOT LIKE '%\"match\": \"best\"%' "
+                 f"AND email_candidates NOT LIKE '%\"match\": \"good\"%' ORDER BY distance_miles", ids)
+    if not weak:
+        return
+    execute(f"UPDATE search_results SET lookup_status = 'deep' WHERE id IN ({','.join('?' * len(weak))})",
+            [r["id"] for r in weak])
+    execute("UPDATE searches SET emails_total = emails_total + ? WHERE id = ?", (len(weak), search_id))
+    by_id = {r["id"]: r for r in weak}
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="crm-email-deep") as pool:
+        futures = {pool.submit(enrich.lookup, r["website"], r["category"], agent, True, r["name"]): r["id"] for r in weak}
+        for future in as_completed(futures):
+            result_id = futures[future]
+            old = by_id[result_id]
+            result = future.result()
+            old_contacts = json.loads(old["email_candidates"] or "[]")
+            new_contacts = result["contacts"]
+            better = bool(new_contacts) and (
+                not old_contacts
+                or enrich.MATCH_RANK[new_contacts[0]["match"]] > enrich.MATCH_RANK[old_contacts[0]["match"]]
+                or len(new_contacts) > len(old_contacts))
+            contacts = new_contacts if better else old_contacts
+            form = old["contact_form_url"] or result["contact_form"]
+            execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ?, contact_form_url = ? WHERE id = ?",
+                    (json.dumps(contacts), form, result_id), commit=False)
+            execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
+            lead = query("SELECT l.id FROM search_results r JOIN leads l ON l.id = r.lead_id WHERE r.id = ?",
+                         (result_id,), one=True)
+            if lead:
+                if form:
+                    execute("UPDATE leads SET contact_form_url = COALESCE(contact_form_url, ?) WHERE id = ?", (form, lead["id"]))
+                if better:
+                    enrich.apply_candidates(lead["id"], contacts, user_id=None)
 
 
 def import_results(search_id, result_ids, user_id, owner_id=None):
@@ -301,17 +354,17 @@ def import_results(search_id, result_ids, user_id, owner_id=None):
         now = now_iso()
         cur = conn.execute(
             "INSERT INTO leads (name, category, address, city, state, postcode, lat, lon, phone, website, email, "
-            "email_status, owner_id, source, osm_key, search_id, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?)",
+            "email_status, owner_id, source, osm_key, search_id, contact_form_url, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?,?)",
             (
                 r["name"], r["category"], r["address"], r["city"], r["state"], r["postcode"], r["lat"], r["lon"],
                 r["phone"], r["website"], r["email"], "found" if r["email"] else "missing", owner_id,
-                r["osm_key"], search_id, now, now,
+                r["osm_key"], search_id, r["contact_form_url"], now, now,
             ),
         )
         lead_id = cur.lastrowid
         conn.execute("UPDATE search_results SET lead_id = ? WHERE id = ?", (lead_id, r["id"]))
-        if r["lookup_status"] == "done":
+        if r["lookup_status"] in ("done", "deep"):  # "deep": a closer look is still running; it updates the lead after
             looked_up.append((lead_id, json.loads(r["email_candidates"] or "[]")))
         activity.log(
             lead_id,

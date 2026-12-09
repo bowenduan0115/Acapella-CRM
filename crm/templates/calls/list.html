@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tour_tag with context %}
+{% block title %}Call list{% endblock %}
+{% macro call_card(l) %}
+<div class="call-card" id="lead-{{ l.id }}">
+  <div class="call-head">
+    <div>
+      <a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+      {% for t in lead_tours.get(l.id, []) %}{{ tour_tag(t) }} {% endfor %}
+      <div class="small muted">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% if l.state %}, {{ l.state }}{% endif %}{% endif %}
+        {% if l.next_follow_up and l.next_follow_up <= today %} · <span class="badge amber">call back due</span>{% endif %}</div>
+    </div>
+    <div class="call-actions small">
+      {% if l.phone %}<a class="btn small" href="tel:{{ l.phone }}">☎ {{ l.phone }}</a>{% endif %}
+      {% if l.contact_form_url %}<a class="btn secondary small" href="{{ l.contact_form_url | safe_url }}" target="_blank" rel="noopener">✉ Their contact form</a>{% endif %}
+      {% if l.website %}<a class="btn ghost small" href="{{ l.website | safe_url }}" target="_blank" rel="noopener">🌐 Website</a>{% endif %}
+      {% if not l.phone %}<a class="btn ghost small" href="{{ search_link(l) }}" target="_blank" rel="noopener">🔍 Look up their number</a>{% endif %}
+    </div>
+  </div>
+  <div class="small">Ask for <strong>{{ ask_for(l.category) }}</strong>, and their email address.</div>
+  {% if l.last_call %}<div class="small muted">Last time ({{ l.last_call_at | reltime }}): {{ l.last_call }}</div>{% endif %}
+  <details class="call-log">
+    <summary class="small">Log this call</summary>
+    <form method="post" action="{{ url_for('calls.log_call', lead_id=l.id) }}">
+      {{ csrf_field() }}
+      <input type="hidden" name="back" value="{{ request.full_path }}">
+      <div class="row">
+        <div class="field"><label>How did it go?</label>
+          <select name="outcome" data-call-outcome>{% for k, v in outcomes.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="field" data-for-outcome="left_message call_back sent_form" hidden><label>Follow up on</label><input type="date" name="follow_up" value="{{ default_call_back }}"></div>
+      </div>
+      <div class="row" data-for-outcome="got_email">
+        <div class="field" style="flex:2"><label>Email</label><input type="email" name="email" placeholder="name@venue.org"></div>
+        <div class="field"><label>Name <span class="muted">(optional)</span></label><input type="text" name="contact_name" placeholder="e.g. Linda Park"></div>
+        <div class="field"><label>Title <span class="muted">(optional)</span></label><input type="text" name="contact_role" placeholder="e.g. Activities Director"></div>
+      </div>
+      <div class="field"><label>Note <span class="muted">(optional)</span></label><input type="text" name="note" placeholder="Who you spoke to, best time to call…"></div>
+      <button class="btn small">Save</button>
+    </form>
+  </details>
+</div>
+{% endmacro %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Call list</h1><p class="muted mb0">Leads with no email yet. One call to the front desk usually gets you the right person's email.</p></div>
+</div>
+<form class="filters panel" method="get">
+  <select name="tour"><option value="">Any tour</option>{% for t in tours %}<option value="{{ t.id }}" {{ 'selected' if args.tour == t.id|string }}>{{ t.name }}</option>{% endfor %}</select>
+  <select name="category"><option value="">Any type</option>{% for k, v in LEAD_CATEGORIES.items() %}<option value="{{ k }}" {{ 'selected' if args.category == k }}>{{ v }}</option>{% endfor %}</select>
+  <button class="btn secondary">Filter</button>
+</form>
+
+<div class="panel">
+  <h2>To call ({{ with_phone | length }})</h2>
+  {% for l in with_phone %}{{ call_card(l) }}{% else %}<p class="empty">Nobody to call. Every lead here has an email or no phone number.</p>{% endfor %}
+</div>
+
+{% if no_phone %}
+<div class="panel">
+  <h2>No phone or email ({{ no_phone | length }})</h2>
+  <p class="small muted">Look up their number, or use their website's contact form. Once you have a number, add it on the lead's page (Edit).</p>
+  {% for l in no_phone %}{{ call_card(l) }}{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

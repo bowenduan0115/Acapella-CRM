@@ -164,4 +164,14 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     setTimeout(poll, 4000);
   }
+
+  // Call list: show the fields that go with the chosen call outcome.
+  document.querySelectorAll("[data-call-outcome]").forEach((select) => {
+    const form = select.closest("form");
+    const sync = () => form.querySelectorAll("[data-for-outcome]").forEach((el) => {
+      el.hidden = !el.dataset.forOutcome.split(" ").includes(select.value);
+    });
+    select.addEventListener("change", sync);
+    sync();
+  });
 });

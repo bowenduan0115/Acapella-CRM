@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Searches skip places you'd almost never gig at, for every venue type (home-care agencies, chain restaurants and cafés, driving schools and daycares, research libraries, funeral chapels, residential clubhouses, budget hotels…). Rules are editable in `crm/venue_rules.py`; skipped places stay reviewable on the results page and can still be added
+- Call list: leads with no email, with who to ask for by venue type, click-to-call, contact-form links, and quick call logging (got the email, left a message, call back, not interested, wrong number)
+- Stronger email finder: reads staff-list PDFs, follows school links to district staff directories (keeping only people listed with that school), notes each venue's contact form, and takes a closer look in a real browser (Playwright) at sites where nobody useful turned up. Searches show quick results first; the closer look fills in afterwards
 - Searching finds emails in the same step: after the map search, each place's website is read (8 at a time) and results show the best email, the person's name and title, and anyone else found on the site. Progress shows on the results page; places can be added while it runs and get their emails when ready. New results filter: "With an email"
 - Add leads to a tour by location: near a place (by distance, works even when the map has no city), from one search, or by city/state ("Connecticut" = "CT"). Preview before adding
 - Leads list shows each lead's contact person and how many other contacts were found

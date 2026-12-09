@@ -22,7 +22,7 @@
     <div style="flex:1"><strong>Looking up emails on each website…</strong>
       <span class="small muted" data-progress-text>{{ search.emails_checked }} of {{ search.emails_total }} checked</span>
       <div class="progress"><span data-progress-bar style="width:{{ (100 * search.emails_checked / search.emails_total) if search.emails_total else 0 }}%"></span></div>
-      <p class="small muted mb0">Usually a few minutes. Emails fill in as they're found: the page updates on its own while nothing is ticked. You can already add places; their emails follow automatically.</p></div></div>
+      <p class="small muted mb0">First a quick check of every website (about a minute), then a closer look, in a real browser, at sites where nobody useful turned up (several minutes). Emails fill in as they're found: the page updates on its own while nothing is ticked. You can already add places; their emails follow automatically.</p></div></div>
 </div>
 {% endif %}
 <div class="stats">
@@ -32,6 +32,18 @@
   <div class="stat"><div class="num">{{ stats.best_matches or 0 }}</div><div class="lbl">Right person found</div></div>
 </div>
 
+{% if skipped_total %}
+<div class="panel tight small skipped-note">
+  {% if show == 'skipped' %}
+    Showing the <strong>{{ skipped_total }}</strong> place{{ 's' if skipped_total != 1 }} this search skipped as unlikely gigs. You can still add any of them.
+    <a href="{{ url_for('sourcing.results', search_id=search.id) }}">← Back to the results</a>
+  {% else %}
+    Skipped <strong>{{ skipped_total }}</strong> place{{ 's' if skipped_total != 1 }} you'd rarely gig at:
+    {% for r in skipped %}{{ r.skip_reason | lower }} ({{ r.n }}){{ ', ' if not loop.last else '.' }}{% endfor %}
+    <a href="{{ url_for('sourcing.results', search_id=search.id, show='skipped') }}">Review them</a>
+  {% endif %}
+</div>
+{% endif %}
 <div class="filters" style="margin-bottom:1rem">
   <a class="btn {{ 'secondary' if category else '' }} small" href="{{ url_for('sourcing.results', search_id=search.id, show=show) }}">All ({{ stats.total or 0 }})</a>
   {% for c in searched_categories %}
@@ -64,7 +76,7 @@
     {% for r in results %}
     <tr class="{{ 'dim' if r.lead_id }}">
       <td>{% if not r.lead_id or tours %}<input type="checkbox" class="result-check" name="ids" value="{{ r.id }}">{% endif %}</td>
-      <td><strong>{{ r.name }}</strong><span class="sub">{{ LEAD_CATEGORIES.get(r.category, r.category) }}{% if r.address or r.city %} · {{ [r.address, r.city, r.state] | select | join(', ') }}{% endif %}</span></td>
+      <td><strong>{{ r.name }}</strong>{% if r.skip_reason %} <span class="badge gray">{{ r.skip_reason }}</span>{% endif %}<span class="sub">{{ LEAD_CATEGORIES.get(r.category, r.category) }}{% if r.address or r.city %} · {{ [r.address, r.city, r.state] | select | join(', ') }}{% endif %}</span></td>
       <td class="nowrap">{{ r.distance_miles }} mi</td>
       <td class="small">
         {% set found = r.email_candidates | fromjson %}
@@ -73,6 +85,7 @@
           <div>✉ <strong>{{ best.email }}</strong>{% if best.match == 'best' %} <span class="badge green">Right person</span>{% endif %}</div>
           {% if best.name or best.role %}<div class="muted">{{ [best.name, best.role] | select | join(', ') }}</div>{% endif %}
           {% if r.email and r.email not in found | map(attribute='email') %}<div class="muted">On the map: {{ r.email }}</div>{% endif %}
+          {% if r.lookup_status == 'deep' %}<div class="muted"><span class="spinner"></span> taking a closer look…</div>{% endif %}
           {% if found | length > 1 %}
           <details class="more-contacts"><summary>+{{ found | length - 1 }} more found on their site</summary>
             {% for c in found[1:] %}<div>{{ c.email }}{% if c.name or c.role %} <span class="muted">· {{ [c.name, c.role] | select | join(', ') }}</span>{% endif %}{% if c.match == 'best' %} <span class="badge green">Right person</span>{% endif %}</div>{% endfor %}
@@ -80,6 +93,7 @@
           {% endif %}
         {% elif r.email %}✉ {{ r.email }} <span class="muted">(from the map)</span>
         {% elif r.lookup_status == 'pending' %}<span class="muted"><span class="spinner"></span> checking their website…</span>
+        {% elif r.lookup_status == 'deep' %}<span class="muted"><span class="spinner"></span> taking a closer look…</span>
         {% elif r.lookup_status == 'done' and r.website %}<span class="badge amber">None on their website</span>
         {% elif not r.website %}<span class="muted">No website: call or visit</span>
         {% else %}<span class="muted">Looked up when added</span>{% endif %}

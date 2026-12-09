@@ -38,6 +38,7 @@ ICONS = {
     "email_found": "🔍",
     "email_not_found": "🔍",
     "deleted": "🗑",
+    "call": "☎",
     "tour_added": "🗺",
     "tour_removed": "🗺",
     "tour_created": "🗺",

@@ -104,6 +104,7 @@
         <dt>Contact</dt><dd>{{ lead.contact_name or '—' }}{% if lead.contact_role %}<span class="muted"> · {{ lead.contact_role }}</span>{% endif %}</dd>
         <dt>Email</dt><dd>{% if lead.email %}<a href="mailto:{{ lead.email }}">{{ lead.email }}</a> <span class="small muted">({{ EMAIL_STATUSES.get(lead.email_status, lead.email_status) }})</span>{% else %}{{ email_badge(lead) }}{% endif %}</dd>
         <dt>Phone</dt><dd>{% if lead.phone %}<a href="tel:{{ lead.phone }}">{{ lead.phone }}</a>{% else %}—{% endif %}</dd>
+        {% if lead.contact_form_url %}<dt>Contact form</dt><dd><a href="{{ lead.contact_form_url | safe_url }}" target="_blank" rel="noopener">Message them on their website ↗</a></dd>{% endif %}
         <dt>Website</dt><dd>{% if lead.website %}<a href="{{ lead.website | safe_url }}" target="_blank" rel="noopener">{{ lead.website.replace('https://','').replace('http://','').rstrip('/') }}</a>{% else %}—{% endif %}</dd>
         <dt>Address</dt><dd>{{ [lead.address, lead.city, lead.state, lead.postcode] | select | join(', ') or '—' }}
           {% if lead.lat %}<br><a class="small" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat={{ lead.lat }}&mlon={{ lead.lon }}#map=17/{{ lead.lat }}/{{ lead.lon }}">Map ↗</a>{% endif %}</dd>

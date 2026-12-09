@@ -43,6 +43,9 @@ Slow, one-off tasks (a map search, looking up emails on 50 websites) run in a sm
 ### Change who the email finder looks for
 Edit `crm/contact_roles.py`. For each venue type, `"best"` lists the job titles of the person most likely to book you (e.g. choir director at a school, life enrichment director at a senior community) and `"good"` lists related ones; `AVOID_ROLES` pushes addresses down (admissions, billing…). A new venue type gets its own entry keyed by its `LEAD_CATEGORIES` name. The finder (`crm/enrich.py`) reads the text around each email on the venue's site, so a personal address like `mlopez@school.org` ranks first when the page says "Maria Lopez · Choir Director"; it also saves that name and title on the lead. Scoring weights are the `SCORE_*` constants at the top of `enrich.py`. Re-run *Find emails on websites* on existing leads to apply changes: an address the finder picked earlier is swapped for a better-matched person only if nobody has emailed the lead yet, and typed-in or confirmed emails are never changed.
 
+### Change which places searches skip
+Edit `crm/venue_rules.py`: each rule has a reason, the venue types it applies to, and name patterns and/or OpenStreetMap tags. Skipped places are still saved (`search_results.skip_reason`) and shown under "Review them" on the results page.
+
 ### Add a pipeline stage
 Add it to `LEAD_STATUSES` in `crm/constants.py` (the order there is the order on the dashboard). If automated follow-ups should stop when a lead reaches it, add it to `HUMAN_STATUSES` too. The dashboard grid assumes 7 stages, so adjust `.pipeline` in `static/style.css` if you add more.
 

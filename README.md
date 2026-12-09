@@ -22,6 +22,7 @@ cd acappella-crm
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+playwright install chromium        # optional: lets the email finder read staff directories built with JavaScript
 cp .env.example .env               # Windows: copy .env.example .env
 flask --app crm run --port 5050
 ```

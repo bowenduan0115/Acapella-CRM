@@ -17,6 +17,7 @@ def app(tmp_path):
         "BASE_URL": "https://crm.example.org",
         "EMAIL_FROM_ADDRESS": "group@example.org",
         "SENDS_PER_RUN": 50,
+        "RENDER_PAGES": False,
     })
     yield app
 

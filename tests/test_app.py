@@ -80,7 +80,7 @@ def test_overpass_query_contains_radius_and_filters():
 def test_search_and_import_flow(admin, app, monkeypatch):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
     monkeypatch.setattr(sourcing, "overpass", lambda q: OVERPASS_ELEMENTS)
-    monkeypatch.setattr(enrich, "find_contacts", lambda website, category=None, fetcher=None: [{"email": "events@mainlib.org"}])
+    monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": [{"email": "events@mainlib.org"}], "contact_form": None})
     resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"]})
     search_id = int(resp.location.rstrip("/").split("/")[-1])
     page = admin.get(f"/find/{search_id}").data.decode()
@@ -217,7 +217,7 @@ def test_finder_does_not_invent_names(app):
 def test_enrich_upgrades_auto_found_inbox_but_not_typed_emails(admin, app, monkeypatch):
     contacts = [{"email": "mlopez@oakhigh.org", "name": "Maria Lopez", "role": "Choir Director", "match": "best"},
                 {"email": "info@oakhigh.org", "name": "", "role": "", "match": ""}]
-    monkeypatch.setattr(enrich, "find_contacts", lambda website, category=None, fetcher=None: contacts)
+    monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": contacts, "contact_form": None})
     auto = make_lead(admin, name="Oak High", category="school", email="", contact_name="", website="oakhigh.org")
     typed = make_lead(admin, name="Elm Middle", category="school", email="frontdesk@elm.org", contact_name="",
                       website="elm.org")
