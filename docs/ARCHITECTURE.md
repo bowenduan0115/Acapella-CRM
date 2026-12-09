@@ -24,8 +24,11 @@ Slow, one-off tasks (a map search, looking up emails on 50 websites) run in a sm
 | `users` | Members: name, email, password hash, role (`admin`/`member`), active flag |
 | `settings` | Key/value group settings edited on the Settings page |
 | `searches` / `search_results` | Every map search and what it found (`lead_id` is set once a result becomes a lead). A search runs in two phases (`status`: `running` → `finding_emails` → `done`): the map query, then a website lookup per result (`lookup_status`, `email_candidates`; progress in `emails_checked`/`emails_total`), run in parallel by `sourcing.find_result_emails` with `EMAIL_LOOKUP_WORKERS` threads |
-| `leads` | Venues: contact info, pipeline `status`, `owner_id`, `email_status`, `opted_out`, reminder date |
-| `tours` / `lead_tours` | Trips (name, dates, notes, `archived`) and which leads are on each (a lead can be on several). `searches.tour_id` marks a search made for a tour stop |
+| `leads` | Venues (called "leads" in the code): contact info, pipeline `status`, `owner_id`, `email_status`, `opted_out`, reminder date, `email_candidates` (everyone with an email found on the site), `people` (the right person named without an email, with a likely address when the site's format is clear), `contact_form_url` |
+| `tours` / `lead_tours` | Trips (name, dates, notes, `archived`) and which leads are on each (a lead can be on several); `lead_tours.stop_id` says which stop a venue is for |
+| `tour_stops` | A tour's stops: `place`, dates, `radius_miles`, `categories`. Adding a stop runs a search (`searches.tour_id`/`stop_id`); when its map results are stored, `tours.add_search_venues` turns them into leads and puts them on the tour, before emails are looked up |
+| `tour_exclusions` | Venues taken off a tour. Automatic adds (a stop's search, "search wider") skip them; adding one by hand clears it |
+| `gigs` | Booked performances: venue (`lead_id`), tour and stop, `gig_date`, `start_time`/`end_time`, notes. Adding one marks the venue booked; `gigs.ics_calendar` exports them |
 | `campaigns` / `campaign_steps` | Email sequences; each step has `delay_days`, `subject` (blank = reply in thread), `body` |
 | `enrollments` | A lead's progress through a campaign: `steps_sent`, `next_send_at`, `status`, `stop_reason` |
 | `messages` | Every email in or out, with Message-ID headers used for threading and matching replies |
@@ -85,6 +88,6 @@ pytest                          # run the tests
 
 - Google Places as an optional second data source (better coverage, needs an API key and billing)
 - Per-member sending (each person's own Gmail) instead of one group account
-- Booking details on a lead (date, fee, set length) and a calendar view of booked gigs
+- Fees and set lists on gigs; a month-view calendar
 - Email open/click tracking (often blocked by email apps, and it can hurt deliverability)
-- Tour planner: a list of cities with dates, running searches for each stop
+- A map of each tour's stops and venues

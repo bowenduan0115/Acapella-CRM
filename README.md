@@ -2,11 +2,12 @@
 
 A web app for your group to **find venues near any tour stop, email them, follow up automatically, and track every conversation**: schools, libraries, retirement communities, restaurants, community centers and more.
 
-- **Find leads by radius.** Type a city (or ZIP) and a radius and pick venue types. The app searches free OpenStreetMap data and lists every match by distance. You choose which ones to add.
-- **Find the right person's email.** Map data rarely includes email addresses, so the app reads each venue's own website (including staff directories) and looks for the person who'd book you: the choir or music teacher at a school, the life enrichment or activities director at a retirement community, the programming librarian at a library. Their name and title are saved on the lead. If no one like that is listed, it falls back to addresses like events@ or info@. When nothing turns up, the lead is flagged so someone can call or use the venue's contact form. You can change who it looks for in `crm/contact_roles.py`.
+- **Plan tours as stops.** Add each city on a trip, with dates and a radius. The app searches free OpenStreetMap data around it, skips places you'd never gig at, and puts the venues on the tour. Need more? Search wider.
+- **Find the right person's email.** Map data rarely includes email addresses, so the app reads each venue's own website (including staff directories) and looks for the person who'd book you: the choir or music teacher at a school, the life enrichment or activities director at a retirement community, the programming librarian at a library. Their name and title are saved on the lead. If no one like that is listed, it falls back to addresses like events@ or info@. It also picks up the venue's phone number and contact form, and names the right person even when their email is hidden, so the call list can say who to ask for. You can change who it looks for in `crm/contact_roles.py`.
 - **Campaigns with automatic bumps.** A first email plus follow-ups (for example, after 5 and 12 days). Follow-ups arrive as replies in the same thread. Merge fields such as `{{name}}` and `{{first_name|there}}` personalize each email.
 - **Reply detection.** The app checks the group inbox and attaches replies to the right lead. A reply, a bounce or an unsubscribe stops the sequence immediately.
-- **Everything is tracked.** Each lead has a pipeline stage (New → Contacted → Replied → In talks → Booked), an owner, notes, follow-up reminders, its full email thread and a timeline of every action. A team activity feed shows who did what.
+- **A schedule.** Booked gigs with dates and times, per tour and overall, exportable to any calendar.
+- **Everything is tracked.** Each venue has a pipeline stage (New → Contacted → Replied → In talks → Booked), an owner, notes, follow-up reminders, its full email thread and a timeline of every action. A team activity feed shows who did what.
 - **Built for a team.** Members get their own logins; admins manage members and settings.
 - **Stays within email rules.** It enforces a sending window and a daily limit, and adds a mailing address and unsubscribe link to every email (as the US CAN-SPAM law requires). It never emails anyone who opted out.
 - **Safe to try.** Dry-run mode records emails without sending them until you connect the group account.
@@ -73,13 +74,18 @@ Everyone needs to reach the same running copy, so host it somewhere that stays o
 
 ## 4. Day-to-day use
 
-1. **Create a tour** under **Tours** (e.g. "Spring 2027 — New England", with dates). Each tour shows how many of its leads have been contacted, replied and booked.
-2. **Find leads.** Enter a tour stop and a radius, pick the tour and tick venue types. The search finds the places, then reads each one's website for emails (usually a few minutes; the page shows progress). Results show the best email and contact for each place, plus anyone else found on its site. Add the good matches: everything you add joins the tour, with its contacts. A venue can be on more than one tour; places already in the CRM can be ticked and added to another tour too.
-   To put many existing leads on a tour at once, open the tour and use **📍 Add leads by location**: everything near a place (most reliable), everything from one search, or by city/state. You see the list before anything is added.
-3. **Check the Leads list.** Filter by tour and by "Missing email" and fill gaps by hand (call them, or use their site's contact form and log a note).
-4. **Start a campaign.** Tick leads, choose *Bulk action → Start a campaign*. Three starter campaigns are included; edit the wording under **Campaigns**.
-5. **Watch the dashboard.** "Replies waiting on us" lists every lead that has answered. Open one and reply from the lead page so the whole thread stays in the CRM.
-6. **Move leads along the pipeline** as you negotiate. Use **notes** for phone calls and pricing, and **follow-up reminders** for anything manual.
+The whole job is three steps: **find venues, reach out (email or call), book gigs.** Everything for a trip lives on its tour page.
+
+1. **Plan a tour.** Under **Tours → New tour**, name the trip. On its **Stops** tab, add each city with dates, a radius and the venue types you want. Each stop searches the map right away; every venue it finds joins the tour by itself (chains, closed places, home-care offices and the like are skipped), and the app reads each venue's website for the right person's email and phone number. **Search wider** re-searches a stop further out and adds only new venues.
+2. **Check the venues.** The **Venues** tab lists them by stop. Press ✕ to take one off the tour; it won't come back on a wider search (you can put it back at the bottom of the page).
+3. **Reach out.** The **Reach out** tab sorts every venue by what to do next:
+   - *They replied*: answer them from the venue's page, so the thread stays in the CRM.
+   - *Ready to email*: pick an email sequence and press **Start emailing**. Follow-ups go out on their own until someone replies. Edit the wording under **Emails**.
+   - *Call or use their website*: no email was found. Open the **Call list**, which says who to ask for (by name when their website lists the music teacher or activities director), lets you tap to call, and logs how it went: got their email, call back on a date, interested, or **booked on the spot**.
+4. **Book.** When a venue says yes, add the gig (date and time) on the tour's **Schedule** tab, from the call list, or on the venue's page. It's marked booked, shows under **Gigs**, and **📅 Add to calendar** exports the schedule to Google Calendar, Apple Calendar or Outlook.
+5. **Check Today.** The home page lists replies to answer, call-backs and follow-ups due, upcoming gigs, and each tour's progress with its next step.
+
+You can also search any area without a tour (**Venues → Search an area**), add venues by hand, and import or export CSV files.
 
 ## 5. Changing and extending it
 
@@ -100,7 +106,9 @@ crm/
   db.py              database schema + migrations
   auth.py            users, passwords, permissions
   sourcing.py        OpenStreetMap search
-  tours.py           grouping leads by tour
+  tours.py           tours, stops, venues joining tours, gigs
+  gigs.py            upcoming gigs and the calendar (.ics) export
+  venue_rules.py     which places searches skip
   enrich.py          finding emails on venue websites
   contact_roles.py   job titles the email finder looks for, per venue type
   mailer.py          composing/sending email, merge fields, unsubscribe
