@@ -96,7 +96,8 @@ def new():
         flash("Campaign created.", "success")
         return redirect(url_for("campaigns.detail", campaign_id=campaign_id))
     default_steps = [{"subject": "", "body": "", "delay_days": 0}, {"subject": "", "body": "", "delay_days": 5}]
-    return render_template("campaigns/form.html", campaign={}, steps=default_steps, categories=LEAD_CATEGORIES,
+    preset = {"category": request.args.get("category")} if request.args.get("category") in LEAD_CATEGORIES else {}
+    return render_template("campaigns/form.html", campaign=preset, steps=default_steps, categories=LEAD_CATEGORIES,
                            merge_fields=MERGE_FIELDS)
 
 

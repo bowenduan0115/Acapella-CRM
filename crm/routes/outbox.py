@@ -80,6 +80,10 @@ def create():
     first_id = min(result["first_send"], key=result["first_send"].get)
     first_lead = query("SELECT * FROM leads WHERE id = ?", (first_id,), one=True)
     when = fmt_when(result["first_send"][first_id], venue_timezone(first_lead, get_settings()))
+    if "/reach-out" in back:   # working through a tour one venue type at a time: carry on there
+        flash(f"Scheduled {n} venue{'s' if n != 1 else ''}. The first emails go out {when}; "
+              "see or cancel them under Emails → Scheduled until then.", "success")
+        return redirect(back)
     flash(f"Scheduled {n} venue{'s' if n != 1 else ''}. The first emails go out {when}; "
           "you can cancel any of them here until then.", "success")
     return redirect(url_for("outbox.index") + f"#batch-{batch_id}")

@@ -103,6 +103,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(43,58,103,.2
 .filters { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .filters > * { width: auto; flex: 0 1 auto; }
 .filters input[type=search] { min-width: 220px; }
+.type-filter { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; margin: 0 0 1rem; }
 
 /* Buttons */
 .btn, button.btn { display: inline-flex; align-items: center; gap: .35rem; padding: .5rem .9rem; border-radius: 8px; border: 1px solid var(--brand); background: var(--brand); color: #fff; font: inherit; font-weight: 600; font-size: .9rem; cursor: pointer; white-space: nowrap; }

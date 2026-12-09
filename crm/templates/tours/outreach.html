@@ -6,7 +6,7 @@
   {% if with_site %}
   <form method="post" action="{{ url_for('leads.bulk') }}" class="small" style="margin:.4rem 0">
     {{ csrf_field() }}<input type="hidden" name="action" value="find_emails">
-    <input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}">
+    <input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id, type=category or None) }}">
     <input type="hidden" name="tour_id" value="{{ tour.id }}">
     {% for l in with_site %}<input type="hidden" name="ids" value="{{ l.id }}">{% endfor %}
     <button class="linkish">🔍 Check their {{ with_site|length }} website{{ 's' if with_site|length != 1 }} for emails again</button>
@@ -20,6 +20,17 @@
 {% if not counts.venues %}
 <p class="panel empty">No venues on this tour yet. <a href="{{ url_for('tours.detail', tour_id=tour.id) }}">Add a stop</a> first.</p>
 {% else %}
+
+{% set here = url_for('tours.outreach', tour_id=tour.id, type=category or None) %}
+{% if type_counts|length > 1 %}
+<div class="type-filter">
+  <span class="small muted">Venue type:</span>
+  <a class="btn small {{ 'ghost' if category }}" href="{{ url_for('tours.outreach', tour_id=tour.id) }}">All types{% if ready_total %} · {{ ready_total }} to email{% endif %}</a>
+  {% for c, n in type_counts %}
+  <a class="btn small {{ '' if category == c else 'ghost' }}" href="{{ url_for('tours.outreach', tour_id=tour.id, type=c) }}">{{ category_label(c) }}{% if n %} · {{ n }} to email{% else %} <span class="muted">✓</span>{% endif %}</a>
+  {% endfor %}
+</div>
+{% endif %}
 
 {% if buckets.reply %}
 <div class="panel bucket urgent">
@@ -35,13 +46,14 @@
 {% endif %}
 
 <div class="panel bucket ready">
-  <div class="panel-head"><div><h2 class="mb0">✉ Ready to email <span class="muted">({{ buckets.ready|length }})</span></h2>
-    <p class="small muted">Have an email and haven't heard from us yet. Pick an email sequence and start; follow-ups go out on their own until someone replies.</p></div></div>
+  <div class="panel-head"><div><h2 class="mb0">✉ Ready to email{% if category %}: {{ category_label(category) }}{% endif %} <span class="muted">({{ buckets.ready|length }})</span></h2>
+    <p class="small muted">Have an email and haven't heard from us yet. {% if type_counts|length > 1 and not category %}Pick a venue type above to send each kind its own email, or pick{% else %}Pick{% endif %} an email sequence and start; follow-ups go out on their own until someone replies.</p></div></div>
   {% if buckets.ready %}
   <form method="post" action="{{ url_for('leads.bulk') }}">
     {{ csrf_field() }}
     <input type="hidden" name="action" value="enroll">
-    <input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}">
+    <input type="hidden" name="back" value="{{ here }}">
+    <input type="hidden" name="tour_id" value="{{ tour.id }}">
     {% if campaigns %}
     <div class="bulkbar" style="margin:0 -1.25rem;border-top:1px solid var(--line)">
       <label class="inline small"><input type="checkbox" data-select-all=".ready-check" checked> All</label>
@@ -50,6 +62,9 @@
       <button class="btn small">▶ Start emailing…</button>
       <a class="small" href="{{ url_for('campaigns.index') }}">Edit emails</a>
     </div>
+    {% if category and not has_matching_email %}
+    <p class="small muted" style="margin:.5rem 0 0">No email is written for {{ category_label(category) | lower }} yet. <a href="{{ url_for('campaigns.new', category=category) }}">Write one for them</a>, or send a general one.</p>
+    {% endif %}
     {% else %}
     <p class="flash error">Write your email first: <a href="{{ url_for('campaigns.new') }}">create an email sequence</a> (a first email plus follow-ups). Then come back here to send it.</p>
     {% endif %}
@@ -61,7 +76,10 @@
     </div>
     {% endfor %}
   </form>
-  {% else %}<p class="muted small mb0">Nobody waiting to be emailed.{% if counts.nothing or counts.call %} The rest need a call or don't have contact info yet (below).{% endif %}</p>{% endif %}
+  {% else %}<p class="muted small mb0">{% if category %}No {{ category_label(category) | lower }} waiting to be emailed.{% else %}Nobody waiting to be emailed.{% endif %}{% if buckets.nothing or buckets.call %} The rest need a call or don't have contact info yet (below).{% endif %}</p>
+  {% set next_types = type_counts | selectattr(1) | rejectattr(0, 'equalto', category) | list %}
+  {% if category and next_types %}<p class="small mb0 mt">Next: {% for c, n in next_types %}<a href="{{ url_for('tours.outreach', tour_id=tour.id, type=c) }}">{{ category_label(c) }} ({{ n }})</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+  {% endif %}
 </div>
 
 <div class="panel bucket call">
@@ -89,7 +107,7 @@
     <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>{{ tier_badge(l) }}<span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if not l.website %} · no website{% endif %}</span></div>
     <div class="small nowrap"><a href="https://www.google.com/search?q={{ (l.name ~ ' ' ~ (l.city or '') ~ ' ' ~ (l.state or '') ~ ' contact') | urlencode }}" target="_blank" rel="noopener">Search Google ↗</a>
       · <a href="{{ url_for('leads.edit', lead_id=l.id) }}">Add details</a>
-      <form class="inline-form" method="post" action="{{ url_for('tours.remove_venue', tour_id=tour.id, lead_id=l.id) }}">{{ csrf_field() }}<input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}"><button class="x-btn" title="Take off this tour">✕</button></form></div>
+      <form class="inline-form" method="post" action="{{ url_for('tours.remove_venue', tour_id=tour.id, lead_id=l.id) }}">{{ csrf_field() }}<input type="hidden" name="back" value="{{ here }}"><button class="x-btn" title="Take off this tour">✕</button></form></div>
   </div>
   {% endfor %}
 </details>
@@ -105,6 +123,6 @@
   {% else %}<p class="muted small mb0">Nobody yet.</p>{% endfor %}
 </details>
 
-<p class="small muted">{% if counts.booked %}<strong>{{ counts.booked }}</strong> booked (see the <a href="{{ url_for('tours.schedule', tour_id=tour.id) }}">schedule</a>) · {% endif %}{{ counts.closed }} not interested or opted out.</p>
+<p class="small muted">{% if buckets.booked %}<strong>{{ buckets.booked|length }}</strong> booked (see the <a href="{{ url_for('tours.schedule', tour_id=tour.id) }}">schedule</a>) · {% endif %}{{ buckets.closed|length }} not interested or opted out.</p>
 {% endif %}
 {% endblock %}

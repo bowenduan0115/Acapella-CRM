@@ -196,3 +196,31 @@ def test_any_search_can_be_widened(admin, app, monkeypatch):
                                         "AND skip_reason IS NULL", (second,))]
     assert new == ["Elm Assisted Living"]
     assert "Search wider" in admin.get(f"/find/{second}").data.decode()
+
+
+def test_reach_out_one_venue_type_at_a_time(admin, app, monkeypatch):
+    _fake_map(monkeypatch, NEAR)   # Main Library and Sunrise Senior Living, both with an email
+    tour_id = make_tour(admin)
+    _add_stop(admin, tour_id)
+    with app.app_context():
+        senior_email = scalar("SELECT id FROM campaigns WHERE category = 'senior_living'")
+        sunrise = scalar("SELECT id FROM leads WHERE name = 'Sunrise Senior Living'")
+    page = admin.get(f"/tours/{tour_id}/reach-out").data.decode()
+    assert "Venue type:" in page and "Retirement &amp; senior living · 1 to email" in page
+    page = admin.get(f"/tours/{tour_id}/reach-out?type=senior_living").data.decode()
+    ready = page.split("Ready to email")[1].split("Call or use their website")[0]
+    assert "Sunrise Senior Living" in ready and "Main Library" not in ready
+    # The email written for this type comes first, so it's the one picked.
+    first_option = ready.split('<option value="')[1].split('"')[0]
+    assert first_option == str(senior_email)
+    # Start emailing them; back on the same type, the next type is suggested.
+    resp = admin.post("/scheduled/create", data={"ids": [str(sunrise)], "campaign_id": str(senior_email),
+                                                 "tour_id": str(tour_id),
+                                                 "back": f"/tours/{tour_id}/reach-out?type=senior_living"})
+    assert resp.location.endswith(f"/tours/{tour_id}/reach-out?type=senior_living")
+    page = admin.get(resp.location).data.decode()
+    assert "No retirement &amp; senior living waiting to be emailed" in page
+    assert f'href="/tours/{tour_id}/reach-out?type=library">Libraries (1)</a>' in page
+    page = admin.get(f"/tours/{tour_id}/reach-out?type=library").data.decode()
+    assert "No email is written for libraries yet" in page and "/campaigns/new?category=library" in page
+    assert 'value="library" selected' in admin.get("/campaigns/new?category=library").data.decode()

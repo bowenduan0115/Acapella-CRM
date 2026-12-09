@@ -11,7 +11,7 @@ from flask import Blueprint, Response, abort, current_app, flash, g, redirect, r
 
 from .. import activity
 from ..auth import active_users, login_required
-from ..constants import LEAD_STATUSES
+from ..constants import LEAD_STATUSES, category_label
 from ..db import execute, now_iso, query
 from ..settings_store import get_setting, local_today
 from ..sourcing import SEARCHABLE_CATEGORIES, SourcingError, wants_high_end
@@ -227,8 +227,11 @@ def _tour_page(tour, tab, **extra):
     venues = extra.pop("venues", None)
     if venues is None:
         venues = _tour_venues(tour["id"])
+    shown = extra.pop("shown_venues", None)   # a filtered page: the tabs still count every venue
     buckets = outreach_buckets(venues)
     counts = {k: len(v) for k, v in buckets.items()}
+    if shown is not None:
+        buckets = outreach_buckets(shown)
     counts["venues"] = len(venues)
     counts["gigs"] = query("SELECT COUNT(*) AS n FROM gigs WHERE tour_id = ?", (tour["id"],), one=True)["n"]
     return render_template(f"tours/{tab}.html", tour=tour, tab=tab, counts=counts, buckets=buckets,
@@ -487,8 +490,21 @@ def _back(default):
 @login_required
 def outreach(tour_id):
     tour = _get(tour_id)
+    venues_ = _tour_venues(tour_id)
+    # Venue type: email one kind of venue at a time, each with the email written for it.
+    category = request.args.get("type") or ""
+    ready = outreach_buckets(venues_)["ready"]
+    types = sorted({l["category"] for l in venues_}, key=lambda c: category_label(c))
+    type_counts = [(c, sum(1 for l in ready if l["category"] == c)) for c in types]
+    if category not in types:
+        category = ""
     campaigns = query("SELECT id, name, category FROM campaigns WHERE active = 1 ORDER BY name COLLATE NOCASE")
-    return _tour_page(tour, "outreach", campaigns=campaigns)
+    if category:   # the emails meant for this type first, then general ones, then the rest
+        campaigns = sorted(campaigns, key=lambda c: (c["category"] != category, bool(c["category"])))
+    meant_for = [c for c in campaigns if category and c["category"] == category]
+    return _tour_page(tour, "outreach", venues=venues_, campaigns=campaigns, category=category,
+                      type_counts=type_counts, ready_total=len(ready), has_matching_email=bool(meant_for),
+                      shown_venues=[l for l in venues_ if l["category"] == category] if category else None)
 
 
 @bp.route("/<int:tour_id>/schedule")
