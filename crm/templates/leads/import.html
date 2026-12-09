@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Import leads{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Import leads from a spreadsheet</h1><p class="muted mb0">Bring in contacts you already have (e.g. past bookings).</p></div></div>
+<div class="panel" style="max-width:820px">
+  <form method="post" enctype="multipart/form-data">
+    {{ csrf_field() }}
+    <div class="field"><label>CSV file</label><input type="file" name="file" accept=".csv,text/csv" required>
+      <div class="hint">Export from Google Sheets or Excel with <em>File → Download → CSV</em>. Imported leads are assigned to you.</div></div>
+    <button class="btn">Import</button>
+  </form>
+  <h3 class="mt">Columns the importer understands</h3>
+  <p class="small">Only <code>name</code> is required. Column names aren't case-sensitive; other columns are ignored.</p>
+  <p class="small"><code>{{ columns | join('</code>, <code>') | safe }}</code></p>
+  <p class="small muted">Rows whose email already exists in the CRM are skipped. <code>category</code> should be one of:
+    {% for k in categories %}<code>{{ k }}</code>{{ ', ' if not loop.last }}{% endfor %} (anything else becomes "other").
+    <code>status</code> can be one of: {% for k in LEAD_STATUSES %}<code>{{ k }}</code>{{ ', ' if not loop.last }}{% endfor %}.</p>
+</div>
+{% endblock %}

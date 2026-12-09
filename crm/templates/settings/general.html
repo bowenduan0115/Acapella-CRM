@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Settings</h1></div></div>
+{% include "settings/_nav.html" %}
+<form method="post" class="grid grid-2">
+  {{ csrf_field() }}
+  <div class="panel">
+    <h2>Group</h2>
+    <div class="field"><label>Group name</label><input type="text" name="group_name" value="{{ s.group_name }}"></div>
+    <div class="field"><label>Sender name</label><input type="text" name="sender_name" value="{{ s.sender_name }}" placeholder="{{ s.group_name }}">
+      <div class="hint">Shown in the From line and used for <code>{{ '{{sender_name}}' }}</code>. e.g. “Alex from {{ s.group_name }}”.</div></div>
+    <div class="field"><label>Mailing address</label><input type="text" name="mailing_address" value="{{ s.mailing_address }}">
+      <div class="hint">Added to the footer of every email (required by US anti-spam law).</div></div>
+    <div class="field"><label>Signature</label><textarea name="signature" rows="4" placeholder="Alex Kim&#10;Business Manager, {{ s.group_name }}&#10;(203) 555-0100">{{ s.signature }}</textarea>
+      <div class="hint">Used for <code>{{ '{{signature}}' }}</code>. Defaults to the sender name + group name.</div></div>
+    <div class="field mb0"><label>Home base</label><input type="text" name="home_base" value="{{ s.home_base }}" placeholder="e.g. New Haven, CT">
+      <div class="hint">Pre-filled as the center for lead searches.</div></div>
+  </div>
+  <div class="panel">
+    <h2>Automated sending</h2>
+    <div class="field"><label>Timezone</label><select name="timezone">
+      {% for tz in timezones %}<option {{ 'selected' if s.timezone == tz }}>{{ tz }}</option>{% endfor %}
+      {% if s.timezone not in timezones %}<option selected>{{ s.timezone }}</option>{% endif %}</select></div>
+    <div class="row">
+      <div class="field"><label>Send between (hour)</label><input type="number" name="send_window_start" min="0" max="23" value="{{ s.send_window_start }}"></div>
+      <div class="field"><label>and (hour)</label><input type="number" name="send_window_end" min="1" max="24" value="{{ s.send_window_end }}"></div>
+    </div>
+    <label class="inline"><input type="checkbox" name="send_weekdays_only" value="1" {{ 'checked' if s.send_weekdays_only == '1' }}> Weekdays only</label>
+    <div class="field mt"><label>Daily email limit</label><input type="number" name="daily_send_limit" min="1" max="2000" value="{{ s.daily_send_limit }}">
+      <div class="hint">Counts every email the CRM sends (automated and by hand). A regular Gmail account allows roughly 500 a day; staying well under that (50–100) protects your reputation with spam filters.</div></div>
+    <p class="small muted mb0">The scheduler checks every {{ (config.SCHEDULER_INTERVAL_SECONDS / 60) | round | int }} minutes and sends at most {{ config.SENDS_PER_RUN }} emails per check, so sends are spread out through the day.</p>
+  </div>
+  <div><button class="btn">Save settings</button></div>
+</form>
+{% endblock %}

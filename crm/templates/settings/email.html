@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Email connection{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Settings</h1></div></div>
+{% include "settings/_nav.html" %}
+<div class="grid grid-2">
+  <div class="panel">
+    <h2>Sending (SMTP)</h2>
+    <dl class="kv small">
+      <dt>Mode</dt><dd>{% if cfg.EMAIL_DRY_RUN %}<span class="badge amber">Dry run</span> nothing is actually sent{% else %}<span class="badge green">Live</span>{% endif %}</dd>
+      <dt>Server</dt><dd>{{ cfg.SMTP_HOST or '— not set —' }}{% if cfg.SMTP_HOST %}:{{ cfg.SMTP_PORT }}{% endif %}</dd>
+      <dt>Sends as</dt><dd>{{ cfg.EMAIL_FROM_ADDRESS or '— not set —' }}</dd>
+      <dt>Unsubscribe links</dt><dd>{{ cfg.BASE_URL }}/u/…{% if 'localhost' in cfg.BASE_URL %} <span class="badge red">set BASE_URL before going live</span>{% endif %}</dd>
+    </dl>
+    <form method="post" action="{{ url_for('settings.test_send') }}" class="mt">{{ csrf_field() }}<button class="btn secondary small">Send a test email to {{ g.user.email }}</button></form>
+  </div>
+  <div class="panel">
+    <h2>Reply tracking (IMAP)</h2>
+    <dl class="kv small">
+      <dt>Status</dt><dd>{% if imap_ok %}<span class="badge green">Configured</span>{% else %}<span class="badge amber">Not set up</span> replies won't be detected automatically{% endif %}</dd>
+      <dt>Server</dt><dd>{{ cfg.IMAP_HOST or '— not set —' }}</dd>
+      <dt>Looks back</dt><dd>{{ cfg.IMAP_LOOKBACK_DAYS }} days each check</dd>
+    </dl>
+    <form method="post" action="{{ url_for('settings.test_inbox') }}" class="mt">{{ csrf_field() }}<button class="btn secondary small">Test inbox connection</button></form>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>How to connect the group's Gmail</h2>
+  <ol class="small" style="line-height:1.7">
+    <li>Sign in to the group Gmail account and turn on <strong>2-Step Verification</strong> (Google Account → Security).</li>
+    <li>Create an <strong>App password</strong> (Google Account → Security → App passwords). Copy the 16-character code.</li>
+    <li>In the app's <code>.env</code> file (or your host's environment settings) set:
+<pre class="preview">SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=yourgroup@gmail.com
+SMTP_PASSWORD=the-16-character-app-password
+IMAP_HOST=imap.gmail.com
+EMAIL_DRY_RUN=0
+BASE_URL=https://your-crm-address.example</pre></li>
+    <li>Restart the app, then use the two test buttons above.</li>
+  </ol>
+  <p class="small muted mb0">Other providers (Outlook, a school account, Zoho…) work the same way with their SMTP/IMAP server names. Credentials live only in the server's environment, never in the database.</p>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2 class="mb0">Background jobs</h2>
+    <form method="post" action="{{ url_for('settings.run_jobs') }}">{{ csrf_field() }}<button class="btn secondary small">Run now</button></form></div>
+  <p class="small muted">Every {{ (config.SCHEDULER_INTERVAL_SECONDS / 60) | round | int }} minutes the app checks the inbox for replies, then sends any campaign emails that are due.{% if not config.SCHEDULER_ENABLED %} <strong>The built-in scheduler is off</strong>; make sure something runs <code>flask --app crm run-jobs</code> regularly.{% endif %}</p>
+  {% if recent_runs %}
+  <table>
+    <thead><tr><th>Job</th><th>Result</th><th>When</th></tr></thead>
+    {% for r in recent_runs %}
+    <tr><td class="small">{{ {'check_inbox': 'Check inbox', 'send_emails': 'Send due emails'}.get(r.job, r.job) }}</td>
+      <td class="small"><span class="badge {{ {'ok': 'green', 'error': 'red', 'skipped': 'gray', 'running': 'blue'}.get(r.status, 'gray') }}">{{ r.status }}</span> {{ r.detail or '' }}</td>
+      <td class="small nowrap">{{ r.started_at | localtime }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted small mb0">No runs yet.</p>{% endif %}
+</div>
+{% endblock %}

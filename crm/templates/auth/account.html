@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}My account{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>My account</h1><p class="muted mb0">{{ g.user.name }} · {{ g.user.email }} · {{ g.user.role }}</p></div></div>
+<div class="panel" style="max-width:520px">
+  <h2>Change password</h2>
+  <form method="post">
+    {{ csrf_field() }}
+    <div class="field"><label>Current password</label><input type="password" name="current_password" required></div>
+    <div class="field"><label>New password</label><input type="password" name="new_password" required minlength="8"></div>
+    <div class="field"><label>Confirm new password</label><input type="password" name="confirm_password" required minlength="8"></div>
+    <button class="btn">Update password</button>
+  </form>
+</div>
+{% endblock %}

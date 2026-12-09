@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Search: {{ search.location_query }}{% endblock %}
+{% block head %}{% if search.status in ('queued', 'running') %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="small muted mb0"><a href="{{ url_for('sourcing.index') }}">← Find leads</a></p>
+    <h1>{{ search.location_query }} <span class="muted" style="font-weight:400">· {{ '%g' % search.radius_miles }} mi</span></h1>
+    <p class="muted mb0 small">{% if search.display_name %}Centered on {{ search.display_name }} · {% endif %}searched by {{ search.user_name or '—' }} {{ search.created_at | reltime }}</p>
+  </div>
+</div>
+
+{% if search.status in ('queued', 'running') %}
+  <div class="panel"><span class="spinner"></span> Searching the map… this usually takes 5–60 seconds. The page refreshes on its own.</div>
+{% elif search.status == 'error' %}
+  <div class="flash error">{{ search.error }}</div>
+  <a class="btn secondary" href="{{ url_for('sourcing.index') }}">Try again</a>
+{% else %}
+<div class="stats">
+  <div class="stat"><div class="num">{{ stats.total or 0 }}</div><div class="lbl">Places found</div></div>
+  <div class="stat"><div class="num">{{ stats.added or 0 }}</div><div class="lbl">Already in CRM</div></div>
+  <div class="stat"><div class="num">{{ stats.with_site or 0 }}</div><div class="lbl">Have a website</div></div>
+  <div class="stat"><div class="num">{{ stats.with_email or 0 }}</div><div class="lbl">Email on the map</div></div>
+</div>
+
+<div class="filters" style="margin-bottom:1rem">
+  <a class="btn {{ 'secondary' if category else '' }} small" href="{{ url_for('sourcing.results', search_id=search.id, show=show) }}">All ({{ stats.total or 0 }})</a>
+  {% for c in searched_categories %}
+  <a class="btn {{ '' if category == c else 'secondary' }} small" href="{{ url_for('sourcing.results', search_id=search.id, category=c, show=show) }}">{{ LEAD_CATEGORIES.get(c, c) }} ({{ counts.get(c, 0) }})</a>
+  {% endfor %}
+  <span style="flex:1"></span>
+  <a class="small" href="{{ url_for('sourcing.results', search_id=search.id, category=category, show='all' if show == 'new' else 'new') }}">{{ 'Show all' if show == 'new' else 'Hide ones already in the CRM' }}</a>
+</div>
+
+<form class="panel tight" method="post" action="{{ url_for('sourcing.import_selected', search_id=search.id) }}">
+  {{ csrf_field() }}
+  <div class="bulkbar">
+    <strong class="small" data-selected-count=".result-check"></strong>
+    <label class="inline small">Owner
+      <select name="owner_id" style="width:auto"><option value="">Unassigned</option><option value="me" selected>Me</option>
+        {% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select></label>
+    <label class="inline small"><input type="checkbox" name="find_emails" value="1" checked> Look up emails on their websites</label>
+    <span style="flex:1"></span>
+    <button class="btn small">Add selected to pipeline</button>
+    <button class="btn secondary small" name="all_new" value="1" data-confirm="Add every place from this search that isn't already in the CRM?">Add all new</button>
+  </div>
+  {% if results %}
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th style="width:28px"><input type="checkbox" data-select-all=".result-check"></th><th>Place</th><th>Distance</th><th>Contact info on the map</th><th></th></tr></thead>
+    {% for r in results %}
+    <tr class="{{ 'dim' if r.lead_id }}">
+      <td>{% if not r.lead_id %}<input type="checkbox" class="result-check" name="ids" value="{{ r.id }}">{% endif %}</td>
+      <td><strong>{{ r.name }}</strong><span class="sub">{{ LEAD_CATEGORIES.get(r.category, r.category) }}{% if r.address or r.city %} · {{ [r.address, r.city, r.state] | select | join(', ') }}{% endif %}</span></td>
+      <td class="nowrap">{{ r.distance_miles }} mi</td>
+      <td class="small">
+        {% if r.email %}✉ {{ r.email }}<br>{% endif %}
+        {% if r.website %}<a href="{{ r.website | safe_url }}" target="_blank" rel="noopener">🌐 {{ r.website.replace('https://','').replace('http://','').rstrip('/')[:40] }}</a><br>{% endif %}
+        {% if r.phone %}☎ {{ r.phone }}{% endif %}
+        {% if not (r.email or r.website or r.phone) %}<span class="muted">none listed</span>{% endif %}
+      </td>
+      <td class="nowrap small">{% if r.lead_id %}<a href="{{ url_for('leads.detail', lead_id=r.lead_id) }}">In CRM →</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% else %}<p class="empty">No places matched. Try a bigger radius or other venue types.</p>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

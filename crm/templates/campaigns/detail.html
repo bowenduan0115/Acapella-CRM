@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge with context %}
+{% block title %}{{ campaign.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="small muted mb0"><a href="{{ url_for('campaigns.index') }}">← Campaigns</a></p>
+    <h1>{{ campaign.name }} {% if not campaign.active %}<span class="badge gray">paused</span>{% endif %}</h1>
+    <p class="muted mb0">{{ campaign.description or '' }}</p>
+  </div>
+  <div class="actions">
+    <form method="post" action="{{ url_for('campaigns.toggle', campaign_id=campaign.id) }}">{{ csrf_field() }}
+      <button class="btn secondary">{{ '⏸ Pause' if campaign.active else '▶ Resume' }}</button></form>
+    <a class="btn secondary" href="{{ url_for('campaigns.edit', campaign_id=campaign.id) }}">✎ Edit emails</a>
+    <form method="post" action="{{ url_for('campaigns.delete', campaign_id=campaign.id) }}">{{ csrf_field() }}
+      <button class="btn danger" data-confirm="Delete this campaign? Active leads in it will stop receiving emails.">Delete</button></form>
+  </div>
+</div>
+
+<div class="two-col">
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2 class="mb0">The emails</h2>
+        {% if preview_lead %}<span class="small muted">Previewed for <a href="{{ url_for('leads.detail', lead_id=preview_lead.id) }}">{{ preview_lead.name }}</a></span>{% endif %}</div>
+      {% set ns = namespace(day=0) %}
+      {% for s in steps %}
+        {% set ns.day = ns.day + s.delay_days %}
+        <div class="step">
+          <div class="step-head"><strong>Email {{ s.position }}{{ ' — first contact' if s.position == 1 else ' — follow-up' }}</strong>
+            <span class="small muted">day {{ ns.day }}{% if s.position > 1 %} ({{ s.delay_days }} days after email {{ s.position - 1 }}){% endif %}</span></div>
+          <div class="small"><strong>Subject:</strong> {{ previews[loop.index0].subject or '(reply in the same thread)' }}</div>
+          <pre class="preview">{{ previews[loop.index0].body }}</pre>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div>
+    <div class="panel tight">
+      <div style="padding:1rem 1.25rem .25rem"><h2>Leads in this campaign ({{ enrollments | length }})</h2></div>
+      {% if enrollments %}
+      <table>
+        {% for e in enrollments %}
+        <tr><td><a href="{{ url_for('leads.detail', lead_id=e.lead_id) }}"><strong>{{ e.lead_name }}</strong></a>
+          <span class="sub">{{ status_badge(e.lead_status) }}
+          {% if e.status == 'active' %}sent {{ e.steps_sent }}/{{ steps | length }} · next {{ e.next_send_at | reltime }}
+          {% elif e.status == 'completed' %}finished, no reply
+          {% elif e.status == 'stopped' %}stopped — {{ STOP_REASONS.get(e.stop_reason, e.stop_reason) }}
+          {% else %}error: {{ e.stop_reason }}{% endif %}</span></td></tr>
+        {% endfor %}
+      </table>
+      {% else %}<p class="empty small">No leads yet. Enroll them from the <a href="{{ url_for('leads.index') }}">Leads</a> page.</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

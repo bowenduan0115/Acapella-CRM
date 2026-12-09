@@ -1,0 +1,36 @@
+{% macro status_badge(status) -%}
+  {%- set s = LEAD_STATUSES.get(status, (status, 'slate')) -%}
+  <span class="badge {{ s[1] }}">{{ s[0] }}</span>
+{%- endmacro %}
+
+{% macro email_badge(lead) -%}
+  {%- if lead.opted_out -%}<span class="badge red">Opted out</span>
+  {%- elif lead.email_status == 'bounced' -%}<span class="badge red">Bounced</span>
+  {%- elif not lead.email -%}<span class="badge {{ 'amber' if lead.email_status == 'not_found' else 'gray' }}">{{ 'Not found' if lead.email_status == 'not_found' else 'No email' }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro pager(page, pages, endpoint, args) -%}
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a class="btn secondary small" href="{{ url_for(endpoint, page=page-1, **args) }}">← Prev</a>{% endif %}
+    <span class="muted small">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn secondary small" href="{{ url_for(endpoint, page=page+1, **args) }}">Next →</a>{% endif %}
+  </div>
+  {% endif %}
+{%- endmacro %}
+
+{% macro activity_item(a, show_lead=false) -%}
+  <li>
+    <div class="icon">{{ ACTIVITY_ICONS.get(a.kind, '•') }}</div>
+    <div>
+      {% if a.kind == 'note' %}
+        <strong>{{ a.user_name or 'System' }}</strong> added a note{% if show_lead and a.lead_id %} on <a href="{{ url_for('leads.detail', lead_id=a.lead_id) }}">{{ a.lead_name }}</a>{% endif %}
+        <div class="note">{{ a.summary }}</div>
+      {% else %}
+        {% if show_lead and a.lead_id %}<a href="{{ url_for('leads.detail', lead_id=a.lead_id) }}"><strong>{{ a.lead_name }}</strong></a> — {% endif %}{{ a.summary }}
+      {% endif %}
+      <div class="when" title="{{ a.created_at | localtime }}">{{ a.user_name or 'Automatic' }} · {{ a.created_at | reltime }}</div>
+    </div>
+  </li>
+{%- endmacro %}

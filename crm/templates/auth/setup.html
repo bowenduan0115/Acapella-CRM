@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Set up{% endblock %}
+{% block public %}
+<div class="panel">
+  <h1>Welcome 👋</h1>
+  <p class="muted">Let's set up your group's CRM. You'll be the first admin and can invite everyone else afterwards.</p>
+  <form method="post">
+    {{ csrf_field() }}
+    <h2>Your group</h2>
+    <div class="field"><label>Group name</label><input type="text" name="group_name" required value="{{ form.group_name }}" placeholder="e.g. The Harmonic Notes"></div>
+    <div class="field"><label>Mailing address</label><input type="text" name="mailing_address" value="{{ form.mailing_address }}" placeholder="Street, City, State ZIP">
+      <div class="hint">US law (CAN-SPAM) requires a physical mailing address in outreach emails. A PO box or your school's student-org mailbox works.</div></div>
+    <div class="field"><label>Home base</label><input type="text" name="home_base" value="{{ form.home_base }}" placeholder="e.g. New Haven, CT">
+      <div class="hint">Pre-filled as the center of lead searches.</div></div>
+    <div class="field"><label>Timezone</label>
+      <select name="timezone">
+        {% for tz in ['America/New_York','America/Chicago','America/Denver','America/Phoenix','America/Los_Angeles'] %}
+        <option {{ 'selected' if form.timezone == tz }}>{{ tz }}</option>{% endfor %}
+      </select></div>
+    <h2 class="mt">Your admin account</h2>
+    <div class="field"><label>Your name</label><input type="text" name="name" required value="{{ form.name }}"></div>
+    <div class="field"><label>Your email</label><input type="email" name="email" required value="{{ form.email }}"></div>
+    <div class="field"><label>Password</label><input type="password" name="password" required minlength="8"><div class="hint">At least 8 characters.</div></div>
+    <button class="btn">Create CRM</button>
+  </form>
+</div>
+{% endblock %}

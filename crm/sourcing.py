@@ -1,0 +1,266 @@
+"""Find potential venues near a location using free OpenStreetMap data.
+
+1. Nominatim turns "New Haven, CT" into latitude/longitude.
+2. Overpass returns every named place matching the chosen categories within
+   the radius.
+3. Results are saved to `search_results`; members then pick which ones to add
+   to the pipeline as leads.
+
+To make a new kind of place searchable, add an entry to `SEARCH_FILTERS`
+(and a label in `constants.LEAD_CATEGORIES`). Filters use OpenStreetMap tags —
+browse https://wiki.openstreetmap.org/wiki/Map_features to find them.
+"""
+import json
+import math
+import re
+
+import requests
+from flask import current_app
+
+from . import activity
+from .constants import LEAD_CATEGORIES
+from .db import execute, get_db, now_iso, query
+
+# category key -> list of (tag, operator, value). "=" is exact, "~" is a regex.
+SEARCH_FILTERS = {
+    "school": [("amenity", "=", "school")],
+    "college": [("amenity", "~", "^(college|university)$")],
+    "library": [("amenity", "=", "library")],
+    "senior_living": [
+        ("amenity", "=", "nursing_home"),
+        ("social_facility", "~", "^(nursing_home|assisted_living)$"),
+        ("social_facility:for", "=", "senior"),
+    ],
+    "restaurant": [("amenity", "=", "restaurant")],
+    "cafe": [("amenity", "=", "cafe")],
+    "bar": [("amenity", "~", "^(bar|pub)$")],
+    "community_center": [("amenity", "~", "^(community_centre|social_centre)$")],
+    "worship": [("amenity", "=", "place_of_worship")],
+    "arts_venue": [("amenity", "~", "^(theatre|arts_centre)$"), ("tourism", "=", "museum")],
+    "hospital": [("amenity", "=", "hospital")],
+    "event_venue": [("amenity", "~", "^(events_venue|conference_centre)$"), ("tourism", "=", "hotel")],
+}
+
+SEARCHABLE_CATEGORIES = {key: LEAD_CATEGORIES[key] for key in SEARCH_FILTERS}
+METERS_PER_MILE = 1609.344
+
+
+class SourcingError(Exception):
+    pass
+
+
+def _user_agent():
+    return f"AcappellaCRM/1.0 (lead sourcing; contact: {current_app.config['OSM_CONTACT_EMAIL']})"
+
+
+def geocode(location):
+    """Return (lat, lon, display_name) for a US place name or address."""
+    try:
+        resp = requests.get(
+            current_app.config["NOMINATIM_URL"],
+            params={"q": location, "format": "jsonv2", "limit": 1, "countrycodes": "us"},
+            headers={"User-Agent": _user_agent()},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise SourcingError(f"Couldn't reach the location service: {exc}") from exc
+    if not data:
+        raise SourcingError(f"Couldn't find “{location}”. Try a city and state, e.g. “New Haven, CT”.")
+    top = data[0]
+    return float(top["lat"]), float(top["lon"]), top.get("display_name", location)
+
+
+def build_overpass_query(lat, lon, radius_miles, categories):
+    radius_m = int(radius_miles * METERS_PER_MILE)
+    parts = []
+    for key in categories:
+        for tag, op, value in SEARCH_FILTERS[key]:
+            parts.append(f'nwr["{tag}"{op}"{value}"]["name"](around:{radius_m},{lat:.6f},{lon:.6f});')
+    return f"[out:json][timeout:120];({''.join(parts)});out center tags;"
+
+
+def overpass(query_text):
+    try:
+        resp = requests.post(
+            current_app.config["OVERPASS_URL"],
+            data={"data": query_text},
+            headers={"User-Agent": _user_agent()},
+            timeout=180,
+        )
+    except requests.RequestException as exc:
+        raise SourcingError(f"Couldn't reach the map service: {exc}") from exc
+    if resp.status_code in (429, 504):
+        raise SourcingError("The free map service is busy right now. Wait a minute and try again, or use a smaller radius.")
+    if resp.status_code != 200:
+        raise SourcingError(f"Map service error ({resp.status_code}).")
+    try:
+        return resp.json().get("elements", [])
+    except ValueError as exc:
+        raise SourcingError("The map service returned something unexpected. Try again.") from exc
+
+
+def _matches(tags, tag, op, value):
+    actual = tags.get(tag)
+    if actual is None:
+        return False
+    return actual == value if op == "=" else re.search(value, actual) is not None
+
+
+def classify(tags, categories):
+    """Which of the requested categories does this place belong to?"""
+    for key in categories:
+        if any(_matches(tags, *f) for f in SEARCH_FILTERS[key]):
+            return key
+    return None
+
+
+def haversine_miles(lat1, lon1, lat2, lon2):
+    r = 3958.8
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def _clean_url(url):
+    if not url:
+        return None
+    url = url.strip().split(";")[0].strip()
+    if url and not re.match(r"^https?://", url, re.I):
+        url = "https://" + url
+    return url or None
+
+
+def parse_elements(elements, center_lat, center_lon, categories, max_per_category=150):
+    """Turn raw Overpass elements into clean, de-duplicated place dicts."""
+    seen, places = set(), []
+    for el in elements:
+        tags = el.get("tags") or {}
+        name = (tags.get("name") or "").strip()
+        if not name:
+            continue
+        key = f"{el.get('type')}/{el.get('id')}"
+        if key in seen:
+            continue
+        category = classify(tags, categories)
+        if category is None:
+            continue
+        lat = el.get("lat", (el.get("center") or {}).get("lat"))
+        lon = el.get("lon", (el.get("center") or {}).get("lon"))
+        if lat is None or lon is None:
+            continue
+        seen.add(key)
+        street = " ".join(p for p in (tags.get("addr:housenumber"), tags.get("addr:street")) if p)
+        places.append(
+            {
+                "osm_key": key,
+                "name": name,
+                "category": category,
+                "address": street or None,
+                "city": tags.get("addr:city"),
+                "state": tags.get("addr:state"),
+                "postcode": tags.get("addr:postcode"),
+                "lat": lat,
+                "lon": lon,
+                "distance_miles": round(haversine_miles(center_lat, center_lon, lat, lon), 1),
+                "phone": tags.get("phone") or tags.get("contact:phone"),
+                "website": _clean_url(tags.get("website") or tags.get("contact:website") or tags.get("url")),
+                "email": (tags.get("email") or tags.get("contact:email") or "").split(";")[0].strip().lower() or None,
+            }
+        )
+    places.sort(key=lambda p: p["distance_miles"])
+    # Keep the closest N per category so huge radii don't flood the list.
+    counts, kept = {}, []
+    for place in places:
+        counts[place["category"]] = counts.get(place["category"], 0) + 1
+        if counts[place["category"]] <= max_per_category:
+            kept.append(place)
+    return kept
+
+
+def create_search(location, radius_miles, categories, user_id):
+    return execute(
+        "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at) VALUES (?, ?, ?, ?, ?)",
+        (location, radius_miles, json.dumps(categories), user_id, now_iso()),
+    )
+
+
+def run_search(search_id):
+    """Background job: geocode, query the map, store results."""
+    search = query("SELECT * FROM searches WHERE id = ?", (search_id,), one=True)
+    categories = json.loads(search["categories"])
+    execute("UPDATE searches SET status = 'running' WHERE id = ?", (search_id,))
+    try:
+        lat, lon, display = geocode(search["location_query"])
+        execute("UPDATE searches SET lat = ?, lon = ?, display_name = ? WHERE id = ?", (lat, lon, display, search_id))
+        elements = overpass(build_overpass_query(lat, lon, search["radius_miles"], categories))
+        places = parse_elements(elements, lat, lon, categories, current_app.config["MAX_RESULTS_PER_CATEGORY"])
+        conn = get_db()
+        for p in places:
+            existing = conn.execute("SELECT id FROM leads WHERE osm_key = ?", (p["osm_key"],)).fetchone()
+            conn.execute(
+                "INSERT INTO search_results (search_id, osm_key, name, category, address, city, state, postcode, "
+                "lat, lon, distance_miles, phone, website, email, lead_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    search_id, p["osm_key"], p["name"], p["category"], p["address"], p["city"], p["state"],
+                    p["postcode"], p["lat"], p["lon"], p["distance_miles"], p["phone"], p["website"], p["email"],
+                    existing["id"] if existing else None,
+                ),
+            )
+        conn.execute(
+            "UPDATE searches SET status = 'done', result_count = ?, finished_at = ? WHERE id = ?",
+            (len(places), now_iso(), search_id),
+        )
+        conn.commit()
+    except Exception as exc:  # store any failure so the page can show it
+        message = str(exc) if isinstance(exc, SourcingError) else f"Unexpected error: {exc}"
+        execute("UPDATE searches SET status = 'error', error = ?, finished_at = ? WHERE id = ?", (message, now_iso(), search_id))
+        if not isinstance(exc, SourcingError):
+            current_app.logger.exception("Search %s failed", search_id)
+
+
+def import_results(search_id, result_ids, user_id, owner_id=None):
+    """Turn selected search results into leads. Returns the new lead ids."""
+    search = query("SELECT * FROM searches WHERE id = ?", (search_id,), one=True)
+    if not result_ids:
+        return []
+    placeholders = ",".join("?" * len(result_ids))
+    rows = query(
+        f"SELECT * FROM search_results WHERE search_id = ? AND id IN ({placeholders})",
+        (search_id, *result_ids),
+    )
+    conn = get_db()
+    created = []
+    for r in rows:
+        if r["lead_id"]:
+            continue
+        existing = conn.execute("SELECT id FROM leads WHERE osm_key = ?", (r["osm_key"],)).fetchone()
+        if existing:
+            conn.execute("UPDATE search_results SET lead_id = ? WHERE id = ?", (existing["id"], r["id"]))
+            continue
+        now = now_iso()
+        cur = conn.execute(
+            "INSERT INTO leads (name, category, address, city, state, postcode, lat, lon, phone, website, email, "
+            "email_status, owner_id, source, osm_key, search_id, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?)",
+            (
+                r["name"], r["category"], r["address"], r["city"], r["state"], r["postcode"], r["lat"], r["lon"],
+                r["phone"], r["website"], r["email"], "found" if r["email"] else "missing", owner_id,
+                r["osm_key"], search_id, now, now,
+            ),
+        )
+        lead_id = cur.lastrowid
+        conn.execute("UPDATE search_results SET lead_id = ? WHERE id = ?", (lead_id, r["id"]))
+        activity.log(
+            lead_id,
+            "created",
+            f"Added from a search within {search['radius_miles']:g} mi of {search['location_query']} "
+            f"({r['distance_miles']} mi away)",
+            user_id=user_id,
+            commit=False,
+        )
+        created.append(lead_id)
+    conn.commit()
+    return created

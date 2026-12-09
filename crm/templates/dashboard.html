@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, activity_item with context %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Hi, {{ g.user.name.split()[0] }}</h1><p class="muted mb0">Here's where outreach stands.</p></div>
+  <div class="actions">
+    <a class="btn secondary" href="{{ url_for('leads.new') }}">＋ Add lead</a>
+    <a class="btn" href="{{ url_for('sourcing.index') }}">⌖ Find leads</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="num"><a href="{{ url_for('leads.index') }}">{{ stats.total }}</a></div><div class="lbl">Total leads</div></div>
+  <div class="stat"><div class="num">{{ stats.sent_week }}</div><div class="lbl">Emails sent (7 days)</div></div>
+  <div class="stat"><div class="num">{{ stats.replies_week }}</div><div class="lbl">Replies (7 days)</div></div>
+  <div class="stat"><div class="num">{{ stats.reply_rate ~ '%' if stats.reply_rate is not none else '—' }}</div><div class="lbl">Reply rate (all time)</div></div>
+  <div class="stat"><div class="num">{{ stats.active_sequences }}</div><div class="lbl">In active campaigns</div></div>
+  <div class="stat"><div class="num"><a href="{{ url_for('leads.index', email='missing', status='new') }}">{{ stats.needs_email }}</a></div><div class="lbl">Need an email</div></div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2 class="mb0">Pipeline</h2><a class="small" href="{{ url_for('leads.index') }}">All leads →</a></div>
+  <div class="pipeline">
+    {% for key, label, color, n in pipeline %}
+    <a href="{{ url_for('leads.index', status=key) }}"><span class="num">{{ n }}</span><span class="lbl">{{ label }}</span></a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="two-col">
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2 class="mb0">Replies waiting on us</h2><a class="small" href="{{ url_for('leads.index', status='replied') }}">See all →</a></div>
+      {% if new_replies %}
+      <table>
+        {% for l in new_replies %}
+        <tr><td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">replied {{ l.last_reply_at | reltime }}</span></td>
+            <td class="right muted small">{{ l.owner_name or 'Unassigned' }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}<p class="muted mb0">No unanswered replies. 🎶</p>{% endif %}
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2 class="mb0">Follow-ups due</h2><a class="small" href="{{ url_for('leads.index', due=1, sort='follow_up') }}">See all →</a></div>
+      {% if follow_ups %}
+      <table>
+        {% for l in follow_ups %}
+        <tr><td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ status_badge(l.status) }} · {{ l.owner_name or 'Unassigned' }}</span></td>
+            <td class="right nowrap {{ 'muted' if l.next_follow_up == today }}" style="{{ 'color:#b91c1c' if l.next_follow_up < today }}">{{ l.next_follow_up | localdate }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}<p class="muted mb0">Nothing due. Set reminders from any lead's page.</p>{% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h2>System status</h2>
+      <dl class="kv small">
+        <dt>Sending</dt><dd>{% if DRY_RUN %}<span class="badge amber">Dry run</span>{% elif smtp_ok %}<span class="badge green">Connected</span>{% else %}<span class="badge red">Not set up</span>{% endif %}</dd>
+        <dt>Reply tracking</dt><dd>{% if imap_ok %}<span class="badge green">Connected</span>{% else %}<span class="badge amber">Not set up</span>{% endif %}</dd>
+        {% for job, label in [('check_inbox', 'Inbox checked'), ('send_emails', 'Send run')] %}
+        <dt>{{ label }}</dt><dd>{% if runs[job] %}{{ runs[job].started_at | reltime }} <span class="muted">— {{ runs[job].detail }}</span>{% else %}<span class="muted">not yet</span>{% endif %}</dd>
+        {% endfor %}
+      </dl>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2 class="mb0">Recent activity</h2><a class="small" href="{{ url_for('dashboard.activity_feed') }}">All →</a></div>
+      {% if recent %}
+      <ul class="timeline">{% for a in recent %}{{ activity_item(a, show_lead=true) }}{% endfor %}</ul>
+      {% else %}<p class="muted mb0">Nothing yet. Start by finding some leads.</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

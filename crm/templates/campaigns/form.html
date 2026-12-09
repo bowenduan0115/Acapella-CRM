@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit campaign' if campaign.id else 'New campaign' }}{% endblock %}
+{% macro step_block(step, index) %}
+<div class="step">
+  <div class="step-head"><strong data-step-title>Email {{ index }}</strong><button class="btn ghost small" data-remove-step>Remove</button></div>
+  <div class="row">
+    <div class="field" style="flex:3"><label>Subject</label><input type="text" name="step_subject" value="{{ step.subject or '' }}">
+      <div class="hint" data-subject-hint></div></div>
+    <div class="field" style="flex:1"><label data-delay-label>Days to wait</label><input type="number" name="step_delay" min="0" max="60" value="{{ step.delay_days if step.delay_days is not none else 5 }}"></div>
+  </div>
+  <div class="field mb0"><label>Message</label><textarea name="step_body" rows="10">{{ step.body or '' }}</textarea></div>
+</div>
+{% endmacro %}
+{% block content %}
+<div class="page-head"><div><h1>{{ 'Edit “' ~ campaign.name ~ '”' if campaign.id else 'New campaign' }}</h1></div></div>
+<form method="post">
+  {{ csrf_field() }}
+  <div class="two-col">
+    <div>
+      <div class="panel">
+        <div class="row">
+          <div class="field" style="flex:2"><label>Name</label><input type="text" name="name" required value="{{ campaign.name or '' }}" placeholder="e.g. Libraries — spring tour"></div>
+          <div class="field"><label>Meant for</label><select name="category"><option value="">Any kind of venue</option>
+            {% for k, v in categories.items() %}<option value="{{ k }}" {{ 'selected' if campaign.category == k }}>{{ v }}</option>{% endfor %}</select></div>
+        </div>
+        <div class="field mb0"><label>Description <span class="muted">(optional)</span></label><input type="text" name="description" value="{{ campaign.description or '' }}"></div>
+      </div>
+      <div data-steps>
+        {% for step in steps %}{{ step_block(step, loop.index) }}{% endfor %}
+      </div>
+      <template id="step-template">{{ step_block({'subject': '', 'body': '', 'delay_days': 5}, 0) }}</template>
+      <button class="btn secondary" data-add-step>＋ Add a follow-up</button>
+      <div class="mt"><button class="btn">Save campaign</button>
+        <a class="btn ghost" href="{{ url_for('campaigns.detail', campaign_id=campaign.id) if campaign.id else url_for('campaigns.index') }}">Cancel</a></div>
+    </div>
+    <div>
+      <div class="panel" style="position:sticky;top:1rem">
+        <h2>Merge fields</h2>
+        <p class="small muted">Click to insert at the cursor. Add a fallback after a bar for when the field is empty: <code>{{ '{{first_name|there}}' }}</code> → “Hi there”.</p>
+        <div class="chips" style="flex-direction:column;align-items:flex-start">
+          {% for f, desc in merge_fields.items() %}
+          <div><button class="chip" data-insert="{{ '{{' ~ f ~ '}}' }}">{{ '{{' ~ f ~ '}}' }}</button> <span class="small muted">{{ desc }}</span></div>
+          {% endfor %}
+        </div>
+        <h3 class="mt">Tips</h3>
+        <ul class="small muted" style="padding-left:1.1rem;margin:0">
+          <li>Keep it short and personal. Plain text lands in inboxes more reliably than fancy formatting.</li>
+          <li>Leave a follow-up's subject blank so it arrives as a reply in the same thread.</li>
+          <li>Every email automatically gets your mailing address and an unsubscribe link.</li>
+          <li>Sequences stop the moment someone replies, bounces or unsubscribes.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</form>
+{% endblock %}

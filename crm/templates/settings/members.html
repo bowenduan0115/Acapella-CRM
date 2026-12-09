@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Members{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Settings</h1></div></div>
+{% include "settings/_nav.html" %}
+<div class="two-col">
+  <div class="panel tight">
+    <table>
+      <thead><tr><th>Member</th><th>Role</th><th>Last login</th><th></th></tr></thead>
+      {% for u in users %}
+      <tr class="{{ 'dim' if not u.active }}">
+        <td><strong>{{ u.name }}</strong>{% if u.id == g.user.id %} <span class="muted small">(you)</span>{% endif %}<span class="sub">{{ u.email }}</span></td>
+        <td>{{ u.role }}{% if not u.active %} <span class="badge gray">deactivated</span>{% endif %}</td>
+        <td class="small">{{ u.last_login_at | reltime or 'never' }}</td>
+        <td class="right">
+          <form method="post" action="{{ url_for('settings.update_member', user_id=u.id) }}" class="row" style="gap:.3rem;justify-content:flex-end;flex-wrap:nowrap">
+            {{ csrf_field() }}
+            <select name="action" style="width:auto">
+              <option value="reset_password">Reset password</option>
+              {% if u.role == 'member' %}<option value="make_admin">Make admin</option>{% else %}<option value="make_member">Make regular member</option>{% endif %}
+              {% if u.active %}<option value="deactivate">Deactivate</option>{% else %}<option value="reactivate">Reactivate</option>{% endif %}
+            </select>
+            <button class="btn secondary small" style="flex:0">Go</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="panel">
+    <h2>Add a member</h2>
+    <form method="post" action="{{ url_for('settings.add_member') }}">
+      {{ csrf_field() }}
+      <div class="field"><label>Name</label><input type="text" name="name" required></div>
+      <div class="field"><label>Email</label><input type="email" name="email" required></div>
+      <div class="field"><label>Role</label><select name="role"><option value="member">Member: can do everything except settings & deleting</option><option value="admin">Admin: full access</option></select></div>
+      <button class="btn">Add member</button>
+    </form>
+    <p class="small muted mt mb0">You'll get a temporary password to send them. They can change it under “My account”. Deactivating someone keeps all their history.</p>
+  </div>
+</div>
+{% endblock %}

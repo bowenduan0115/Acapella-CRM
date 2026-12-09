@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ lead.name if lead.id else 'New lead' }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ 'Edit ' ~ lead.name if lead.id else 'Add a lead' }}</h1></div></div>
+<form class="panel" method="post" style="max-width:820px">
+  {{ csrf_field() }}
+  <div class="row">
+    <div class="field" style="flex:2"><label>Venue / organization name *</label><input type="text" name="name" required value="{{ lead.name or '' }}"></div>
+    <div class="field"><label>Type</label><select name="category">
+      {% for k, v in LEAD_CATEGORIES.items() %}<option value="{{ k }}" {{ 'selected' if (lead.category or 'other') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="row">
+    <div class="field"><label>Contact person</label><input type="text" name="contact_name" value="{{ lead.contact_name or '' }}" placeholder="e.g. Maria Lopez"></div>
+    <div class="field"><label>Their role</label><input type="text" name="contact_role" value="{{ lead.contact_role or '' }}" placeholder="e.g. Activities Director"></div>
+  </div>
+  <div class="row">
+    <div class="field"><label>Email</label><input type="email" name="email" value="{{ lead.email or '' }}"></div>
+    <div class="field"><label>Phone</label><input type="text" name="phone" value="{{ lead.phone or '' }}"></div>
+    <div class="field"><label>Website</label><input type="text" name="website" value="{{ lead.website or '' }}"></div>
+  </div>
+  <div class="row">
+    <div class="field" style="flex:2"><label>Street address</label><input type="text" name="address" value="{{ lead.address or '' }}"></div>
+    <div class="field"><label>City</label><input type="text" name="city" value="{{ lead.city or '' }}"></div>
+    <div class="field" style="flex:0 1 90px"><label>State</label><input type="text" name="state" value="{{ lead.state or '' }}"></div>
+    <div class="field" style="flex:0 1 110px"><label>ZIP</label><input type="text" name="postcode" value="{{ lead.postcode or '' }}"></div>
+  </div>
+  <div class="row">
+    <div class="field"><label>Owner</label><select name="owner_id"><option value="">Unassigned</option>
+      {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if lead.owner_id|string == u.id|string }}>{{ u.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Follow-up reminder</label><input type="date" name="next_follow_up" value="{{ lead.next_follow_up or '' }}"></div>
+  </div>
+  {% if not lead.id %}
+  <div class="field"><label>Note (optional)</label><textarea name="note" placeholder="How did you hear about them? Any context?">{{ lead.note or '' }}</textarea></div>
+  {% endif %}
+  <button class="btn">{{ 'Save changes' if lead.id else 'Add lead' }}</button>
+  <a class="btn ghost" href="{{ url_for('leads.detail', lead_id=lead.id) if lead.id else url_for('leads.index') }}">Cancel</a>
+</form>
+{% endblock %}

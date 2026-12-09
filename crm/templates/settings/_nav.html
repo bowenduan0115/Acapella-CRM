@@ -1,0 +1,5 @@
+<div class="filters" style="margin-bottom:1.25rem">
+  {% for ep, label in [('settings.general', 'Group & sending'), ('settings.members', 'Members'), ('settings.email', 'Email connection & jobs')] %}
+  <a class="btn {{ '' if request.endpoint == ep else 'secondary' }} small" href="{{ url_for(ep) }}">{{ label }}</a>
+  {% endfor %}
+</div>

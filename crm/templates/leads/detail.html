@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, email_badge, activity_item with context %}
+{% block title %}{{ lead.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="small muted mb0"><a href="{{ url_for('leads.index') }}">← Leads</a></p>
+    <h1>{{ lead.name }}</h1>
+    <p class="muted mb0">{{ category_label(lead.category) }}{% if lead.city %} · {{ lead.city }}{% if lead.state %}, {{ lead.state }}{% endif %}{% endif %}
+      · {{ status_badge(lead.status) }} {{ email_badge(lead) }}</p>
+  </div>
+  <div class="actions">
+    <form method="post" action="{{ url_for('leads.set_status', lead_id=lead.id) }}" class="row" style="gap:.4rem;flex-wrap:nowrap">
+      {{ csrf_field() }}
+      <select name="status" style="width:auto">{% for k, v in LEAD_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if lead.status == k }}>{{ v[0] }}</option>{% endfor %}</select>
+      <button class="btn secondary">Set status</button>
+    </form>
+    <a class="btn secondary" href="{{ url_for('leads.edit', lead_id=lead.id) }}">✎ Edit</a>
+  </div>
+</div>
+
+{% if lead.opted_out %}<div class="flash error">This lead opted out of email. Don't contact them by email again.</div>{% endif %}
+
+<div class="two-col">
+  <div>
+    <div class="panel" id="conversation">
+      <div class="panel-head"><h2 class="mb0">Conversation</h2><span class="small muted">{{ messages | length }} email{{ 's' if messages|length != 1 }}</span></div>
+      {% if messages %}
+      <div class="thread">
+        {% for m in messages %}
+        <div class="msg {{ m.direction }} {{ 'failed' if m.status in ('failed', 'bounce') }}">
+          <div class="meta">
+            <span>{% if m.direction == 'out' %}↗ Sent{% if m.sender_name %} by {{ m.sender_name }}{% elif m.enrollment_id %} automatically{% if m.step_position %} (campaign email {{ m.step_position }}){% endif %}{% endif %} to {{ m.to_addr }}
+              {% elif m.status == 'bounce' %}⚠ Bounce notice{% else %}↙ Reply from {{ m.from_addr }}{% endif %}</span>
+            <span title="{{ m.created_at | localtime }}">{{ m.created_at | localtime }}
+              {% if m.status == 'dry_run' %}<span class="badge amber">dry run</span>{% elif m.status == 'failed' %}<span class="badge red">failed</span>{% endif %}</span>
+          </div>
+          <div class="subject">{{ m.subject }}</div>
+          {% if m.direction == 'out' %}
+            <details><summary>Show email</summary><pre>{{ m.body }}</pre></details>
+          {% else %}
+            <pre>{{ m.body }}</pre>
+          {% endif %}
+          {% if m.error %}<p class="small" style="color:#b91c1c">{{ m.error }}</p>{% endif %}
+          {% if m.direction == 'in' and m.status == 'received' and m.message_id and not lead.opted_out %}
+            <button type="button" class="btn ghost small" data-reply-to="{{ m.message_id }}"
+              data-subject="{{ m.subject if (m.subject or '').lower().startswith('re:') else 'Re: ' ~ (m.subject or '') }}">↩ Reply</button>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted mb0">No emails yet. Start a campaign or write one below.</p>
+      {% endif %}
+    </div>
+
+    <div class="panel" id="compose">
+      <h2>Write an email</h2>
+      {% if lead.opted_out %}
+        <p class="muted mb0">Email is disabled because this lead opted out.</p>
+      {% elif not lead.email %}
+        <p class="muted mb0">Add an email address first (Edit, or “Find email” on the right).</p>
+      {% else %}
+      <form method="post" action="{{ url_for('leads.send_email', lead_id=lead.id) }}">
+        {{ csrf_field() }}
+        <input type="hidden" name="in_reply_to" value="{{ last_message.message_id if last_message and last_message.direction == 'in' else '' }}">
+        <p class="small muted" data-reply-note {{ 'hidden' if not (last_message and last_message.direction == 'in') }}>
+          Replying in the existing thread. <a href="#" data-clear-reply>Start a new thread instead</a></p>
+        <div class="row">
+          <div class="field" style="flex:3"><label>To</label><input type="text" value="{{ lead.email }}" disabled></div>
+          <div class="field" style="flex:2"><label>Start from a template</label>
+            <select data-template-picker><option value="">—</option>
+              {% for t in templates %}<option value="{{ url_for('leads.render_template_step', lead_id=lead.id, step_id=t.id) }}">{{ t.campaign_name }} · email {{ t.position }}</option>{% endfor %}
+            </select></div>
+        </div>
+        <div class="field"><label>Subject</label><input type="text" name="subject" required
+          value="{{ reply_subject if last_message and last_message.direction == 'in' else '' }}"></div>
+        <div class="field"><label>Message</label><textarea name="body" required rows="9"></textarea>
+          <div class="hint">Merge fields work here too: <span class="chips" style="display:inline-flex">{% for f in merge_fields %}<button class="chip" data-insert="{{ '{{' ~ f ~ '}}' }}">{{ '{{' ~ f ~ '}}' }}</button>{% endfor %}</span>
+          An unsubscribe footer is added automatically.</div></div>
+        <label class="inline small"><input type="checkbox" name="stop_sequence" value="1" checked> Stop any automated follow-ups for this lead</label>
+        <div class="mt"><button class="btn">{{ 'Record email (dry run)' if DRY_RUN else 'Send email' }}</button></div>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="panel" id="timeline">
+      <h2>Timeline</h2>
+      <form method="post" action="{{ url_for('leads.add_note', lead_id=lead.id) }}" class="mb0">
+        {{ csrf_field() }}
+        <div class="field"><textarea name="note" rows="3" placeholder="Add a note: phone call, voicemail, who you spoke to, pricing discussed…" style="min-height:70px"></textarea></div>
+        <button class="btn secondary small">Add note</button>
+      </form>
+      <ul class="timeline mt">{% for a in timeline %}{{ activity_item(a) }}{% endfor %}</ul>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2 class="mb0">Details</h2><a class="small" href="{{ url_for('leads.edit', lead_id=lead.id) }}">Edit</a></div>
+      <dl class="kv">
+        <dt>Owner</dt><dd>{% if owner %}{{ owner.name }}{% else %}<span class="muted">Unassigned</span>{% endif %}
+          {% if lead.owner_id != g.user.id %}<form class="inline-form" method="post" action="{{ url_for('leads.claim', lead_id=lead.id) }}">{{ csrf_field() }}<button class="btn ghost small">Take it</button></form>{% endif %}</dd>
+        <dt>Contact</dt><dd>{{ lead.contact_name or '—' }}{% if lead.contact_role %}<span class="muted"> · {{ lead.contact_role }}</span>{% endif %}</dd>
+        <dt>Email</dt><dd>{% if lead.email %}<a href="mailto:{{ lead.email }}">{{ lead.email }}</a> <span class="small muted">({{ EMAIL_STATUSES.get(lead.email_status, lead.email_status) }})</span>{% else %}{{ email_badge(lead) }}{% endif %}</dd>
+        <dt>Phone</dt><dd>{% if lead.phone %}<a href="tel:{{ lead.phone }}">{{ lead.phone }}</a>{% else %}—{% endif %}</dd>
+        <dt>Website</dt><dd>{% if lead.website %}<a href="{{ lead.website | safe_url }}" target="_blank" rel="noopener">{{ lead.website.replace('https://','').replace('http://','').rstrip('/') }}</a>{% else %}—{% endif %}</dd>
+        <dt>Address</dt><dd>{{ [lead.address, lead.city, lead.state, lead.postcode] | select | join(', ') or '—' }}
+          {% if lead.lat %}<br><a class="small" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat={{ lead.lat }}&mlon={{ lead.lon }}#map=17/{{ lead.lat }}/{{ lead.lon }}">Map ↗</a>{% endif %}</dd>
+        <dt>Source</dt><dd class="small">{{ {'osm': 'Map search', 'manual': 'Added by hand', 'csv': 'CSV import'}.get(lead.source, lead.source) }}{% if lead.search_id %} (<a href="{{ url_for('sourcing.results', search_id=lead.search_id) }}">search #{{ lead.search_id }}</a>){% endif %}</dd>
+        <dt>Last contact</dt><dd class="small">{{ lead.last_contacted_at | localtime or '—' }}</dd>
+        <dt>Last reply</dt><dd class="small">{{ lead.last_reply_at | localtime or '—' }}</dd>
+        <dt>Added</dt><dd class="small">{{ lead.created_at | localtime }}</dd>
+      </dl>
+      {% if lead.website %}
+      <form method="post" action="{{ url_for('leads.find_email', lead_id=lead.id) }}" class="mt">
+        {{ csrf_field() }}<button class="btn secondary small">🔍 {{ 'Find more emails on their website' if lead.email else 'Find email on their website' }}</button>
+      </form>
+      {% endif %}
+      {% if candidates | length > 1 or (candidates and candidates[0] != lead.email) %}
+      <div class="mt small"><strong>Other addresses found on their site:</strong>
+        {% for c in candidates if c != lead.email %}
+        <form class="inline-form" method="post" action="{{ url_for('leads.use_email', lead_id=lead.id) }}">{{ csrf_field() }}<input type="hidden" name="email" value="{{ c }}">
+          <div>{{ c }} <button class="btn ghost small">Use this</button></div></form>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="panel">
+      <h2>Follow-up reminder</h2>
+      <form method="post" action="{{ url_for('leads.set_follow_up', lead_id=lead.id) }}" class="row" style="gap:.4rem;align-items:center">
+        {{ csrf_field() }}
+        <input type="date" name="next_follow_up" value="{{ lead.next_follow_up or '' }}" style="flex:1">
+        <button class="btn secondary small" style="flex:0">Save</button>
+      </form>
+      <p class="small muted mb0">Shows up on the dashboard on that day. For calls, contact forms and other manual follow-ups.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Campaigns</h2>
+      {% for e in enrollments %}
+      <div style="margin-bottom:.8rem">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap">
+          <a href="{{ url_for('campaigns.detail', campaign_id=e.campaign_id) }}"><strong>{{ e.campaign_name }}</strong></a>
+          {% if e.status == 'active' %}
+            <form class="inline-form" method="post" action="{{ url_for('leads.stop_enrollment', lead_id=lead.id, enrollment_id=e.id) }}" style="flex:0">{{ csrf_field() }}<button class="btn ghost small">Stop</button></form>
+          {% endif %}
+        </div>
+        <div class="small muted">
+          {% if e.status == 'active' %}Sent {{ e.steps_sent }} of {{ e.total_steps }} · next email {{ e.next_send_at | reltime }}
+          {% elif e.status == 'completed' %}Finished — all {{ e.total_steps }} emails sent
+          {% elif e.status == 'stopped' %}Stopped after {{ e.steps_sent }} of {{ e.total_steps }} — {{ STOP_REASONS.get(e.stop_reason, e.stop_reason) }}
+          {% else %}Error: {{ e.stop_reason }}{% endif %}
+        </div>
+        <div class="progress"><span style="width:{{ (100 * e.steps_sent / e.total_steps) if e.total_steps else 0 }}%"></span></div>
+      </div>
+      {% endfor %}
+      {% if not lead.opted_out and lead.email and campaigns %}
+      <form method="post" action="{{ url_for('leads.enroll', lead_id=lead.id) }}" class="row mt" style="gap:.4rem">
+        {{ csrf_field() }}
+        <select name="campaign_id" style="flex:1">{% for c in campaigns %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
+        <button class="btn small" style="flex:0">Start</button>
+      </form>
+      {% elif not enrollments %}
+      <p class="small muted mb0">{{ 'Add an email to start a campaign.' if not lead.email else 'No campaigns available.' }}</p>
+      {% endif %}
+    </div>
+
+    {% if g.user.role == 'admin' %}
+    <form method="post" action="{{ url_for('leads.delete', lead_id=lead.id) }}">
+      {{ csrf_field() }}
+      <button class="btn danger small" data-confirm="Delete {{ lead.name }} and its whole history? This can't be undone.">Delete lead</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

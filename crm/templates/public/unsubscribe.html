@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Email preferences{% endblock %}
+{% block content %}{{ self.public() }}{% endblock %}
+{% block public %}
+<div class="panel">
+  {% if done %}
+    <h1>You're unsubscribed</h1>
+    <p>{{ group_name }} won't email {{ lead.name }} about performances again. Sorry for the bother!</p>
+  {% else %}
+    <h1>Stop emails from {{ group_name }}?</h1>
+    <p>Click below and we won't contact {{ lead.name }} by email again.</p>
+    <form method="post">{{ csrf_field() }}<button class="btn">Unsubscribe</button></form>
+  {% endif %}
+</div>
+{% endblock %}

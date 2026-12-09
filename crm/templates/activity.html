@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import activity_item with context %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Activity</h1><p class="muted mb0">Everything anyone (or the automation) has done, newest first.</p></div></div>
+<form class="filters panel" method="get">
+  <select name="user">
+    <option value="">Everyone</option>
+    <option value="system" {{ 'selected' if user_filter == 'system' }}>Automatic (system)</option>
+    {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if user_filter == u.id|string }}>{{ u.name }}</option>{% endfor %}
+  </select>
+  <select name="kind">
+    <option value="">All kinds</option>
+    {% for k in kinds %}<option value="{{ k }}" {{ 'selected' if kind_filter == k }}>{{ k.replace('_', ' ') }}</option>{% endfor %}
+  </select>
+  <button class="btn secondary">Filter</button>
+</form>
+<div class="panel">
+  {% if rows %}<ul class="timeline">{% for a in rows %}{{ activity_item(a, show_lead=true) }}{% endfor %}</ul>
+  {% else %}<p class="empty">No activity matches.</p>{% endif %}
+  <div class="pager">
+    {% if page > 1 %}<a class="btn secondary small" href="{{ url_for('dashboard.activity_feed', page=page-1, user=user_filter, kind=kind_filter) }}">← Newer</a>{% endif %}
+    {% if has_more %}<a class="btn secondary small" href="{{ url_for('dashboard.activity_feed', page=page+1, user=user_filter, kind=kind_filter) }}">Older →</a>{% endif %}
+  </div>
+</div>
+{% endblock %}

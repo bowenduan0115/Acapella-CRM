@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Campaigns{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Campaigns</h1><p class="muted mb0">A campaign is a first email plus automatic follow-ups ("bumps"). It stops as soon as a lead replies.</p></div>
+  <div class="actions"><a class="btn" href="{{ url_for('campaigns.new') }}">＋ New campaign</a></div>
+</div>
+<div class="panel tight">
+  {% if campaigns %}
+  <table>
+    <thead><tr><th>Campaign</th><th>Emails</th><th>Leads enrolled</th><th>Active now</th><th>Sent</th><th>Replied</th></tr></thead>
+    {% for c in campaigns %}
+    <tr class="{{ 'dim' if not c.active }}">
+      <td><a href="{{ url_for('campaigns.detail', campaign_id=c.id) }}"><strong>{{ c.name }}</strong></a>{% if not c.active %} <span class="badge gray">paused</span>{% endif %}
+        <span class="sub">{{ c.description or '' }}</span></td>
+      <td>{{ c.steps }}</td><td>{{ c.enrolled }}</td><td>{{ c.active_count }}</td><td>{{ c.sent }}</td>
+      <td>{{ c.replied }}{% if c.enrolled %} <span class="muted small">({{ (100 * c.replied / c.enrolled) | round | int }}%)</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="empty">No campaigns yet. <a href="{{ url_for('campaigns.new') }}">Create one</a>.</p>{% endif %}
+</div>
+<p class="small muted">To start a campaign: go to <a href="{{ url_for('leads.index') }}">Leads</a>, tick the leads, choose “Start a campaign”. Emails go out during the sending window set in Settings, a few at a time.</p>
+{% endblock %}

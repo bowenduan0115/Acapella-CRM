@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block public %}
+<div class="panel">
+  <h1>{{ group_name }}</h1>
+  <p class="muted">Booking CRM — log in with the account your group admin created for you.</p>
+  <form method="post">
+    {{ csrf_field() }}
+    <div class="field"><label for="email">Email</label><input type="email" id="email" name="email" required autofocus value="{{ request.form.email }}"></div>
+    <div class="field"><label for="password">Password</label><input type="password" id="password" name="password" required></div>
+    <button class="btn">Log in</button>
+  </form>
+  <p class="small muted mt">Forgot your password? Ask a group admin to reset it.</p>
+</div>
+{% endblock %}

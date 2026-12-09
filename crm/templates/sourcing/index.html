@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Find leads{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Find leads</h1><p class="muted mb0">Search free OpenStreetMap data for venues within a radius, then pick which ones to add.</p></div></div>
+
+<form class="panel" method="post">
+  {{ csrf_field() }}
+  <div class="row">
+    <div class="field" style="flex:3"><label>Search around</label><input type="text" name="location" required value="{{ request.form.location or home_base }}" placeholder="City, address, or ZIP — e.g. Baltimore, MD"></div>
+    <div class="field" style="flex:1"><label>Radius (miles)</label><input type="number" name="radius" min="0.5" max="{{ max_radius }}" step="0.5" value="{{ request.form.radius or 10 }}"></div>
+  </div>
+  <div class="field">
+    <label>Types of venues</label>
+    <div class="checks">
+      {% set chosen = request.form.getlist('categories') or ['school', 'library', 'senior_living'] %}
+      {% for key, label in categories.items() %}
+      <label><input type="checkbox" name="categories" value="{{ key }}" {{ 'checked' if key in chosen }}> {{ label }}</label>
+      {% endfor %}
+    </div>
+  </div>
+  <button class="btn">⌖ Search</button>
+  <p class="small muted mt mb0">Tip: big radii with restaurants or cafés can return thousands of places; the closest {{ config.MAX_RESULTS_PER_CATEGORY }} per type are kept. Coverage varies by area. Some places are missing from the map, so you can always <a href="{{ url_for('leads.new') }}">add a lead by hand</a>.</p>
+</form>
+
+<div class="panel tight">
+  <div style="padding:1rem 1.25rem .25rem"><h2>Past searches</h2></div>
+  {% if searches %}
+  <table>
+    <thead><tr><th>Where</th><th>Types</th><th>Found</th><th>Added</th><th>By</th><th>When</th></tr></thead>
+    {% for s in searches %}
+    <tr>
+      <td><a href="{{ url_for('sourcing.results', search_id=s.id) }}"><strong>{{ s.location_query }}</strong></a><span class="sub">within {{ '%g' % s.radius_miles }} mi</span></td>
+      <td class="small">{% for c in s.categories | fromjson %}{{ categories.get(c, c) }}{{ ', ' if not loop.last }}{% endfor %}</td>
+      <td>{% if s.status == 'done' %}{{ s.result_count }}{% elif s.status == 'error' %}<span class="badge red">error</span>{% else %}<span class="spinner"></span>{% endif %}</td>
+      <td>{{ s.added }}</td>
+      <td class="small">{{ s.user_name or '—' }}</td>
+      <td class="small nowrap">{{ s.created_at | reltime }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="empty">No searches yet.</p>{% endif %}
+</div>
+{% endblock %}

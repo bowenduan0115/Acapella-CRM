@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %}{% if self.title() %} · {% endif %}{{ group_name }} CRM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% if g.user %}
+<div class="shell">
+  <aside class="sidebar">
+    <div class="logo">{{ group_name }}<span>Booking CRM</span></div>
+    {% set ep = request.endpoint or '' %}
+    <nav>
+      <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if ep == 'dashboard.index' }}">◧ Dashboard</a>
+      <a href="{{ url_for('leads.index') }}" class="{{ 'active' if ep.startswith('leads.') }}">☰ Leads</a>
+      <a href="{{ url_for('sourcing.index') }}" class="{{ 'active' if ep.startswith('sourcing.') }}">⌖ Find leads</a>
+      <a href="{{ url_for('campaigns.index') }}" class="{{ 'active' if ep.startswith('campaigns.') }}">✉ Campaigns</a>
+      <a href="{{ url_for('dashboard.activity_feed') }}" class="{{ 'active' if ep == 'dashboard.activity_feed' }}">⟲ Activity</a>
+      {% if g.user.role == 'admin' %}
+      <a href="{{ url_for('settings.general') }}" class="{{ 'active' if ep.startswith('settings.') }}">⚙ Settings</a>
+      {% endif %}
+    </nav>
+    <div class="me">
+      {{ g.user.name }}{% if g.user.role == 'admin' %} · admin{% endif %}<br>
+      <a href="{{ url_for('auth.account') }}" style="color:#fff;opacity:.8;text-decoration:underline">My account</a> ·
+      <form method="post" action="{{ url_for('auth.logout') }}">{{ csrf_field() }}<button>Log out</button></form>
+    </div>
+  </aside>
+  <main>
+    {% if DRY_RUN %}
+    <div class="banner"><strong>Dry-run mode:</strong> emails are recorded in the CRM but not actually sent. Connect the group email account to start sending{% if g.user.role == 'admin' %} (<a href="{{ url_for('settings.email') }}">how</a>){% endif %}.</div>
+    {% endif %}
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% else %}
+<main class="auth-box">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="flash {{ category }}">{{ message }}</div>
+  {% endfor %}
+  {% block public %}{% endblock %}
+</main>
+{% endif %}
+</body>
+</html>
