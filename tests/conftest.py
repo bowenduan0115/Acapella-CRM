@@ -58,3 +58,5 @@ def no_real_websites(monkeypatch):
     from crm import enrich
 
     monkeypatch.setattr(enrich._Fetcher, "get", lambda self, url: None)
+    monkeypatch.setattr(enrich._Fetcher, "get_sitemap", lambda self, url: None)
+    monkeypatch.setattr(enrich._Fetcher, "sitemaps", lambda self, url: [])

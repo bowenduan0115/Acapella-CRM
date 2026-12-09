@@ -116,7 +116,9 @@ AVOID_ROLES = [
 # Words in link text or addresses that point at pages worth reading (staff
 # directories and the like). Role titles above are added to these automatically.
 DIRECTORY_HINTS = ["staff", "faculty", "directory", "our team", "team", "leadership", "departments", "people", "who we are"]
-GENERAL_HINTS = ["contact", "about", "events", "booking", "connect", "visit"]
+GENERAL_HINTS = ["contact", "about", "events", "booking", "connect", "visit", "private events", "private parties",
+                 "private dining", "parties", "host your event", "host an event", "functions", "banquets",
+                 "catering", "entertainment", "live music", "get in touch", "reach us"]
 
 
 def roles_for(category):

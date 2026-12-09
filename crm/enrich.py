@@ -20,11 +20,13 @@ import io
 import json
 import logging
 import re
+import ssl
 import threading
 from urllib import robotparser
 from urllib.parse import urljoin, urlparse
 
 import requests
+import requests.adapters
 from bs4 import BeautifulSoup, Comment
 from flask import current_app
 
@@ -41,25 +43,44 @@ IGNORED_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".
 IGNORED_DOMAINS = {
     "example.com", "example.org", "domain.com", "email.com", "yourdomain.com", "yoursite.com",
     "sentry.io", "wixpress.com", "sentry-next.wixpress.com", "squarespace.com", "godaddy.com",
+    "domain.org", "address.com", "company.com", "mysite.com", "website.com", "test.com", "email.org",
+    "ingest.sentry.io", "wix.com", "shopify.com", "mailchimp.com", "latofonts.com", "typemade.mx",
+    "indiantypefoundry.com", "lab6.com", "fontawesome.com", "googlegroups.com",
 }
+HASH_LOCAL_RE = re.compile(r"[0-9a-f]{16,}")
+PLACEHOLDER_LOCALS = {"user", "username", "your-email", "youremail", "your.email", "yourname", "your.name",
+                      "firstname.lastname", "first.last", "john.doe", "jane.doe", "johndoe", "janedoe", "xxx"}
+# Mailboxes for job seekers and the like: never the way to book a performance.
+IGNORED_LOCALS = {"jobs", "job", "careers", "career", "hr", "humanresources", "human.resources", "employment",
+                  "recruiting", "recruitment", "resumes", "resume", "hiring", "apply", "billing", "accounts",
+                  "accounting", "payroll", "ap", "invoices", "orders", "returns", "unsubscribe", "dmca", "legal",
+                  "security", "support", "tech", "techsupport", "helpdesk", "it", "media", "press", "pr"}
 IGNORED_PREFIXES = ("noreply", "no-reply", "donotreply", "do-not-reply", "privacy", "abuse", "webmaster", "postmaster")
 # General mailboxes most likely to reach someone who books performances.
 PREFERRED_PREFIXES = (
     "events", "event", "booking", "bookings", "activities", "activity", "programs", "programming",
     "community", "info", "contact", "hello", "office", "frontdesk", "reception", "admin", "library",
-    "manager", "music", "arts",
+    "manager", "music", "arts", "contactus", "contact-us", "information", "inquiries", "inquiry", "general",
+    "mail", "askus", "ask", "reference", "frontoffice", "mainoffice", "welcome", "visit", "visitors", "rentals",
+    "privateevents", "private-events", "parties", "party", "catering", "functions", "banquets", "eat", "dine",
 )
 SKIPPED_LINK_SUFFIXES = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
                          ".zip", ".mp3", ".mp4", ".ics")
 # Pages that mention events/programs but never list the right person.
 SKIPPED_PAGE_WORDS = ["alumni", "admission", "summer", "camp", "donate", "giving", "news", "blog", "login", "portal",
-                      "calendar", "tickets", "shop", "store"]
+                      "calendar", "tickets", "shop", "store", "join our team", "careers", "jobs", "employment",
+                      "join the team", "work with us", "work for us", "hiring", "apply"]
 # Words that make a short line look like a job title.
 TITLE_WORDS = ["director", "coordinator", "manager", "teacher", "administrator", "librarian", "specialist",
                "assistant", "associate", "chair", "head", "minister", "organist", "supervisor", "officer",
                "instructor", "educator", "conductor", "principal", "dean", "president", "pastor", "rector",
                "chaplain", "therapist", "leader", "liaison", "professor", "lecturer"]
 MAX_EXTRA_PAGES = 6
+MAX_SITEMAPS = 3
+# Pages most sites have, tried when the homepage menu doesn't link anywhere useful.
+COMMON_PATHS = ["/contact", "/contact-us", "/about", "/staff", "/events"]
+# Site-builder path prefixes that don't make a page "deeper" (Shopify's /pages/contact, /en/about).
+PATH_PREFIXES = {"pages", "page", "p", "en", "en-us", "s", "site", "info", "home"}
 MAX_BYTES = 2_000_000
 MAX_PDF_BYTES = 5_000_000
 MAX_PDF_PAGES = 30
@@ -110,19 +131,61 @@ def _deobfuscate(text):
     return text
 
 
+def _ignored_domain(domain):
+    parts = domain.split(".")
+    return any(".".join(parts[i:]) in IGNORED_DOMAINS for i in range(len(parts) - 1))
+
+
 def _clean(email):
     """A normalized address, or None if it's junk or a mailbox nobody reads."""
     email = (email or "").strip().strip(".").lower()
+    email = re.sub(r"^u00[0-9a-f]{2}", "", email)  # "\u003einfo@…" left over from escaped JSON
     if not EMAIL_RE.fullmatch(email):
         return None
     local, _, domain = email.partition("@")
-    if email.endswith(IGNORED_SUFFIXES) or domain in IGNORED_DOMAINS or local.startswith(IGNORED_PREFIXES):
+    if email.endswith(IGNORED_SUFFIXES) or _ignored_domain(domain) or local.startswith(IGNORED_PREFIXES):
         return None
+    if HASH_LOCAL_RE.fullmatch(local) or local in PLACEHOLDER_LOCALS or local in IGNORED_LOCALS:
+        return None  # error-tracker keys ("e081c35a…@…") and template text ("user@…", "your-email@…")
     return email
+
+
+def _cf_decode(encoded):
+    """Cloudflare hides addresses as hex, XORed with the first byte."""
+    try:
+        data = bytes.fromhex(encoded.strip())
+        return bytes(b ^ data[0] for b in data[1:]).decode("utf-8") if len(data) > 1 else None
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def _reveal_protected_emails(soup):
+    """Put back addresses Cloudflare's "email protection" replaced with scrambled text."""
+    for el in soup.select("[data-cfemail]"):
+        email = _cf_decode(el.get("data-cfemail", ""))
+        if email:
+            el.replace_with(email)
+    for a in soup.find_all("a", href=True):
+        href = a["href"]
+        if "/cdn-cgi/l/email-protection#" in href:
+            email = _cf_decode(href.split("#", 1)[1])
+            if email:
+                a["href"] = "mailto:" + email
 
 
 def _mailto(href):
     return _clean(href[7:].split("?")[0]) if href.lower().startswith("mailto:") else None
+
+
+class _LegacyTLS(requests.adapters.HTTPAdapter):
+    """For old venue servers that only speak outdated TLS settings (certificates are still checked)."""
+
+    def init_poolmanager(self, *args, **kwargs):
+        context = ssl.create_default_context()
+        context.set_ciphers("DEFAULT:@SECLEVEL=1")
+        context.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+        kwargs["ssl_context"] = context
+        return super().init_poolmanager(*args, **kwargs)
 
 
 class _Fetcher:
@@ -131,8 +194,18 @@ class _Fetcher:
     def __init__(self, user_agent, timeout=10):
         self.session = requests.Session()
         self.session.headers["User-Agent"] = user_agent
+        self.session.headers["Accept-Language"] = "en-US,en;q=0.9"
         self.timeout = timeout
         self._robots = {}
+
+    def _request(self, url, timeout=None):
+        try:
+            return self.session.get(url, timeout=timeout or self.timeout, stream=True)
+        except requests.exceptions.SSLError:
+            # Retry once with older TLS settings, for this host only.
+            parsed = urlparse(url)
+            self.session.mount(f"https://{parsed.netloc}", _LegacyTLS())
+            return self.session.get(url, timeout=timeout or self.timeout, stream=True)
 
     def allowed(self, url):
         parsed = urlparse(url)
@@ -140,22 +213,42 @@ class _Fetcher:
         if base not in self._robots:
             rp = robotparser.RobotFileParser()
             try:
-                resp = self.session.get(base + "/robots.txt", timeout=self.timeout)
+                resp = self._request(base + "/robots.txt")
                 rp.parse(resp.text.splitlines() if resp.status_code == 200 else [])
             except requests.RequestException:
                 rp.parse([])
             self._robots[base] = rp
         return self._robots[base].can_fetch(self.session.headers["User-Agent"], url)
 
+    def sitemaps(self, url):
+        """Sitemap addresses listed in the site's robots.txt."""
+        if not self.allowed(url):
+            return []
+        parsed = urlparse(url)
+        return list(self._robots[f"{parsed.scheme}://{parsed.netloc}"].site_maps() or [])
+
     def get(self, url):
         if not self.allowed(url):
             return None
         try:
-            resp = self.session.get(url, timeout=self.timeout, stream=True)
+            resp = self._request(url)
             if resp.status_code != 200 or "html" not in resp.headers.get("Content-Type", "html"):
                 return None
             content = resp.raw.read(MAX_BYTES, decode_content=True)
             return content.decode(resp.encoding or "utf-8", errors="replace"), resp.url
+        except requests.RequestException:
+            return None
+
+    def get_sitemap(self, url):
+        """A sitemap's XML text, or None."""
+        if not self.allowed(url):
+            return None
+        try:
+            resp = self._request(url)
+            kind = resp.headers.get("Content-Type", "")
+            if resp.status_code != 200 or not ("xml" in kind or "text/plain" in kind):
+                return None
+            return resp.raw.read(MAX_BYTES, decode_content=True).decode(resp.encoding or "utf-8", errors="replace")
         except requests.RequestException:
             return None
 
@@ -164,7 +257,7 @@ class _Fetcher:
         if not self.allowed(url):
             return None
         try:
-            resp = self.session.get(url, timeout=self.timeout * 2, stream=True)
+            resp = self._request(url, timeout=self.timeout * 2)
             kind = resp.headers.get("Content-Type", "")
             if resp.status_code != 200 or ("pdf" not in kind and not url.lower().split("?")[0].endswith(".pdf")):
                 return None
@@ -237,6 +330,41 @@ def pdf_text(data):
 
 def _text_as_html(text):
     return "<div>" + "<br>".join(html_lib.escape(line) for line in text.splitlines()) + "</div>"
+
+
+PHONE_RE = re.compile(r"(?<![\d-])(?:\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?[\s.\-]?([2-9]\d{2})[\s.\-]?(\d{4})(?![\d-])")
+NOT_PHONE_CONTEXT = re.compile(r"(fax|facsimile|tty|tdd|ext\.?\s*$)", re.I)
+
+
+def _format_phone(area, exchange, line):
+    return f"({area}) {exchange}-{line}"
+
+
+def page_phones(html):
+    """Phone numbers on a page, with a weight: "tel:" links (what the site wants you to dial) count most.
+    Fax numbers are left out."""
+    soup = BeautifulSoup(html, "html.parser")
+    found = {}
+    for a in soup.find_all("a", href=True):
+        if a["href"].lower().startswith("tel:"):
+            m = PHONE_RE.search(a["href"][4:])
+            if m:
+                number = _format_phone(*m.groups())
+                found[number] = found.get(number, 0) + 3
+    for m in re.finditer(r'"telephone"\s*:\s*"([^"]+)"', html):  # schema.org data
+        hit = PHONE_RE.search(m.group(1))
+        if hit:
+            number = _format_phone(*hit.groups())
+            found[number] = found.get(number, 0) + 2
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    text = soup.get_text(" ")
+    for m in PHONE_RE.finditer(text):
+        if NOT_PHONE_CONTEXT.search(text[max(0, m.start() - 12):m.start()]):
+            continue
+        number = _format_phone(*m.groups())
+        found[number] = found.get(number, 0) + 1
+    return found
 
 
 def has_contact_form(html):
@@ -354,6 +482,7 @@ def _emails_in_text(text):
 class _Page:
     def __init__(self, html):
         self.soup = BeautifulSoup(html, "html.parser")
+        _reveal_protected_emails(self.soup)
         # Collect every address first (including ones only in scripts), like before.
         self.emails = []
         for a in self.soup.find_all("a", href=True):
@@ -525,6 +654,36 @@ def extract_emails(html):
     return _Page(html).emails
 
 
+# Page names that are worth reading even deep in a site (unlike "events", which there means one event).
+DEEP_PAGE_HINTS = [h for h in GENERAL_HINTS + DIRECTORY_HINTS if h not in ("events", "visit", "about", "people", "team")] + [
+    "contact us", "about us", "our team"]
+
+
+def _link_score(label, parsed, roles):
+    """How promising a page looks from its link text and address (0 = skip).
+    Role pages first (e.g. "Choir", "Life Enrichment"), then staff directories (where
+    names and titles live), then related pages, then contact/about pages."""
+    if _find_phrase(label, roles["best"]):
+        score = 4
+    elif _find_phrase(label, DIRECTORY_HINTS):
+        score = 3
+    elif _find_phrase(label, roles["good"]):
+        score = 2
+    elif _find_phrase(label, GENERAL_HINTS):
+        score = 1
+    else:
+        return 0
+    if score < 4 and _find_phrase(label, AVOID_ROLES + SKIPPED_PAGE_WORDS):
+        return 0
+    segments = [p for p in parsed.path.split("/") if p and p.lower() not in PATH_PREFIXES]
+    if score <= 2 and len(segments) > 1:
+        # e.g. /events/gingerbread-party: one event, not the events page. But /about-us/contact-us is fine.
+        last = re.sub(r"[-_.]+", " ", segments[-1]).lower()
+        if not _find_phrase(last, DEEP_PAGE_HINTS):
+            return 0
+    return score
+
+
 def contact_links(html, base_url, category=None):
     """Pages on the same site worth reading, most promising first."""
     soup = BeautifulSoup(html, "html.parser")
@@ -539,23 +698,9 @@ def contact_links(html, base_url, category=None):
             continue
         if url.rstrip("/") in seen or parsed.path.lower().endswith(SKIPPED_LINK_SUFFIXES):
             continue
-        label = re.sub(r"[-_/.?=&]+", " ", a.get_text(" ") + " " + parsed.path + " " + parsed.query).lower()
-        # Role pages first (e.g. "Choir", "Life Enrichment"), then staff directories (where
-        # names and titles live), then related pages, then contact/about pages.
-        if _find_phrase(label, roles["best"]):
-            score = 4
-        elif _find_phrase(label, DIRECTORY_HINTS):
-            score = 3
-        elif _find_phrase(label, roles["good"]):
-            score = 2
-        elif _find_phrase(label, GENERAL_HINTS):
-            score = 1
-        else:
+        score = _link_score(_label(a, parsed), parsed, roles)
+        if not score:
             continue
-        if score < 4 and _find_phrase(label, AVOID_ROLES + SKIPPED_PAGE_WORDS):
-            continue
-        if score <= 2 and len([p for p in parsed.path.split("/") if p]) > 1:
-            continue  # e.g. /events/gingerbread-party: one event, not the events page
         seen.add(url.rstrip("/"))
         scored.append((score, url))
     scored.sort(key=lambda pair: -pair[0])  # stable: page order breaks ties
@@ -564,6 +709,47 @@ def contact_links(html, base_url, category=None):
 
 def _label(a, parsed):
     return re.sub(r"[-_/.?=&]+", " ", a.get_text(" ") + " " + parsed.path + " " + parsed.query).lower()
+
+
+LOC_RE = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)", re.I)
+
+
+def sitemap_links(fetcher, base_url, category=None, skip=()):
+    """Promising pages listed in the site's sitemap. Finds pages a JavaScript menu hides."""
+    get_sitemap = getattr(fetcher, "get_sitemap", None)
+    if get_sitemap is None:
+        return []
+    parsed_base = urlparse(base_url)
+    root = f"{parsed_base.scheme}://{parsed_base.netloc}"
+    site = _registrable(parsed_base.netloc)
+    listed = getattr(fetcher, "sitemaps", lambda url: [])(base_url)
+    queue = list(dict.fromkeys(listed + [root + "/sitemap.xml"]))[:2]
+    roles = roles_for(category)
+    pages, fetched = [], 0
+    while queue and fetched < MAX_SITEMAPS:
+        text = get_sitemap(queue.pop(0))
+        fetched += 1
+        if not text:
+            continue
+        locs = LOC_RE.findall(text)
+        if "<sitemapindex" in text.lower():
+            # An index of sitemaps (WordPress, Wix, Shopify): the one listing ordinary pages.
+            children = sorted(locs, key=lambda u: (not re.search(r"page", u, re.I), bool(re.search(r"post|product|blog|news|event|tag|categor|author", u, re.I))))
+            queue = children[:MAX_SITEMAPS - fetched] + queue
+            continue
+        pages.extend(locs)
+    skip = {u.rstrip("/") for u in skip}
+    scored = []
+    for url in dict.fromkeys(pages):
+        parsed = urlparse(url)
+        if _registrable(parsed.netloc) != site or url.rstrip("/") in skip or parsed.path.lower().endswith(SKIPPED_LINK_SUFFIXES):
+            continue
+        label = re.sub(r"[-_/.?=&]+", " ", parsed.path + " " + parsed.query).lower()
+        score = _link_score(label, parsed, roles)
+        if score:
+            scored.append((score, url))
+    scored.sort(key=lambda pair: -pair[0])
+    return [url for _, url in scored[:MAX_EXTRA_PAGES]]
 
 
 def pdf_links(html, base_url, category=None):
@@ -604,6 +790,43 @@ def rank_contacts(contacts):
     return sorted(contacts, key=lambda c: -c["score"])
 
 
+def _homepage_variants(url):
+    """The venue's address, then the same with/without "www.", then (for a page that may have moved)
+    the site's homepage. District sites are left out: their homepage isn't about this school."""
+    parsed = urlparse(url)
+    host = parsed.netloc
+    other = host[4:] if host.startswith("www.") else "www." + host
+    variants = [url, parsed._replace(netloc=other).geturl()]
+    if parsed.path.strip("/") and not DISTRICT_HOST_RE.search(host):
+        variants += [f"{parsed.scheme}://{host}/", f"{parsed.scheme}://{other}/"]
+    return variants
+
+
+def _bare_host(host):
+    host = (host or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+FORM_PAGE_GOOD = ["contact", "event", "private", "party", "parties", "booking", "book", "host", "inquir", "enquir",
+                  "catering", "reach", "connect", "touch", "request", "rental", "rent", "function", "banquet"]
+FORM_PAGE_BAD = ["apply", "application", "career", "job", "employ", "hiring", "volunteer", "donat", "give", "giving",
+                 "newsletter", "subscribe", "login", "register", "registration", "enroll", "admission", "feedback",
+                 "survey", "complaint", "order", "reservation", "gift", "review", "news", "blog", "post"]
+
+
+def _form_rank(page_url):
+    """How likely a form on this page is for general messages: 2 contact/events, 1 other, None never."""
+    path = urlparse(page_url).path.lower()
+    if any(w in path for w in FORM_PAGE_BAD):
+        return None
+    return 2 if any(w in path for w in FORM_PAGE_GOOD) else 1
+
+
+def _fingerprint(html):
+    text = re.sub(r"\s+", " ", BeautifulSoup(html, "html.parser").get_text(" "))
+    return len(text) // 50, text[:2000]
+
+
 def find_site(website, category=None, fetcher=None, renderer=None, venue_name=None):
     """Read the venue's site and return {"contacts": ranked contacts, "contact_form": url or None}.
 
@@ -612,15 +835,19 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     people listed with this school's name). If that finds nobody matching, and a `renderer` is given,
     pages are opened again in a real browser, for directories built with JavaScript.
     """
-    empty = {"contacts": [], "contact_form": None}
+    empty = {"contacts": [], "contact_form": None, "phone": None}
     url = _normalize_url(website)
     if not url:
         return empty
     fetcher = fetcher or _Fetcher(user_agent())
     found, order = {}, []
-    state = {"form": None}
+    state = {"form": None, "form_rank": -1}
+    fallback = []
+    phones = {}
     words = venue_words(venue_name)
     start_path = urlparse(url).path.rstrip("/")
+    if start_path.lower().endswith((".htm", ".html", ".php", ".asp", ".aspx")) and "/" not in start_path.strip("/"):
+        start_path = ""  # e.g. /hartford.htm: a page at the site's top level, not a section
 
     def merge(contacts):
         for c in contacts:
@@ -633,15 +860,31 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     def read(html, page_url, site):
         # A venue that lives inside a bigger site (a school's pages on its district's site, a library
         # on a college site): pages outside its own section only count for people listed with its name.
-        path = urlparse(page_url).path
-        outside = bool(start_path) and not path.startswith(start_path)
+        parsed_page = urlparse(page_url)
+        outside = (bool(start_path) and not parsed_page.path.startswith(start_path)) or (
+            _bare_host(parsed_page.netloc) != state["host"])  # e.g. the town's site next to the school's
         contacts = page_contacts(html, category, site, require_words=words if outside and words else None)
         merge(contacts)
-        if state["form"] is None and has_contact_form(html):
-            state["form"] = page_url
+        if outside and words and not DISTRICT_HOST_RE.search(parsed_page.netloc):
+            # The organization's general mailbox (a library system's "contactus@"), in case
+            # nothing turns up for this branch. Not for school districts: that isn't the school.
+            fallback.extend(c for c in page_contacts(html, category, site)
+                            if c["email"].split("@")[0] in PREFERRED_PREFIXES and _registrable(c["email"].split("@")[1]) == site)
+        if not outside:
+            for number, weight in page_phones(html).items():
+                phones[number] = phones.get(number, 0) + weight
+        rank = _form_rank(page_url)
+        if rank is not None and (state["form"] is None or rank > state["form_rank"]) and has_contact_form(html):
+            state["form"], state["form_rank"] = page_url, rank
         return len(contacts)
 
-    page = fetcher.get(url)
+    page = None
+    for attempt in _homepage_variants(url):
+        page = fetcher.get(attempt)
+        if page is not None:
+            if attempt != url and urlparse(attempt).path.rstrip("/") != start_path:
+                start_path = ""  # the venue's own page is gone; the site's homepage stands in for it
+            break
     rendered_home = False
     if page is None and renderer is not None:
         page, rendered_home = renderer.get(url), True
@@ -649,13 +892,24 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
         return empty
     html, final_url = page
     site = _registrable(urlparse(final_url).netloc)
+    state["host"] = _bare_host(urlparse(final_url).netloc)
     home_count = read(html, final_url, site)
 
     links = contact_links(html, final_url, category)
+    if len(links) < 2:
+        # Menus built with JavaScript (or no menu): find pages through the sitemap, then common addresses.
+        links += [l for l in sitemap_links(fetcher, final_url, category, skip=[final_url] + links) if l not in links]
+        if not start_path:
+            root = "{0.scheme}://{0.netloc}".format(urlparse(final_url))
+            links += [root + p for p in COMMON_PATHS if not any(urlparse(l).path.rstrip("/").lower() == p for l in links)]
+        links = links[:MAX_EXTRA_PAGES + 2]
+    home_fingerprint = _fingerprint(html)
     # Pages that showed (almost) nobody: candidates for a second look in a real browser.
     empty_pages = [] if home_count > 1 or rendered_home else [final_url]
     for link in links:
         extra = fetcher.get(link)
+        if extra is not None and _fingerprint(extra[0]) == home_fingerprint:
+            continue  # the site answers every address with its homepage
         if extra is None or read(extra[0], extra[1] if len(extra) > 1 else link, site) <= 1:
             empty_pages.append(link)
 
@@ -700,9 +954,12 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
                 break  # slow or blocking site: one failure is enough
             read(got[0], got[1], site)
 
+    if not found and fallback:
+        merge(fallback[:2])
     ranked = rank_contacts([found[e] for e in order])
     return {"contacts": [{k: c[k] for k in ("email", "name", "role", "match")} for c in ranked],
-            "contact_form": state["form"]}
+            "contact_form": state["form"],
+            "phone": max(phones, key=phones.get) if phones else None}
 
 
 def find_contacts(website, category=None, fetcher=None, renderer=None, venue_name=None):
@@ -752,10 +1009,11 @@ def lookup(website, category=None, user_agent=None, render=False, venue_name=Non
         renderer.get = lambda url: get(url) if fetcher.allowed(url) else None
     try:
         result = find_site(website, category=category, fetcher=fetcher, renderer=renderer, venue_name=venue_name)
-        return {"contacts": normalize_candidates(result["contacts"]), "contact_form": result["contact_form"]}
+        return {"contacts": normalize_candidates(result["contacts"]), "contact_form": result["contact_form"],
+                "phone": result.get("phone")}
     except Exception:  # never let one bad site break a batch
         logging.getLogger(__name__).exception("Email lookup failed for %s", website)
-        return {"contacts": [], "contact_form": None}
+        return {"contacts": [], "contact_form": None, "phone": None}
     finally:
         if renderer is not None:
             renderer.close()
@@ -781,12 +1039,14 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
             result = find_site(lead["website"], category=lead["category"], fetcher=fetcher, venue_name=lead["name"])
         except Exception:
             current_app.logger.exception("Email lookup failed for lead %s", lead_id)
-            result = {"contacts": [], "contact_form": None}
+            result = {"contacts": [], "contact_form": None, "phone": None}
     else:
         result = lookup(lead["website"], lead["category"], user_agent(),
                         render=current_app.config.get("RENDER_PAGES", True), venue_name=lead["name"])
     if result.get("contact_form"):
         execute("UPDATE leads SET contact_form_url = ? WHERE id = ?", (result["contact_form"], lead_id))
+    if result.get("phone"):
+        execute("UPDATE leads SET phone = ? WHERE id = ? AND COALESCE(phone, '') = ''", (result["phone"], lead_id))
     return apply_candidates(lead_id, normalize_candidates(result["contacts"]), user_id=user_id)
 
 

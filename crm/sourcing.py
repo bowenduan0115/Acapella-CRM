@@ -248,6 +248,16 @@ def run_search(search_id):
     execute("UPDATE searches SET status = 'done', finished_at = ? WHERE id = ?", (now_iso(), search_id))
 
 
+def _save_phone(result_id, phone):
+    """A phone number from the venue's website, for places the map had none for (and their leads)."""
+    if not phone:
+        return
+    execute("UPDATE search_results SET phone = ? WHERE id = ? AND COALESCE(phone, '') = ''", (phone, result_id),
+            commit=False)
+    execute("UPDATE leads SET phone = ? WHERE COALESCE(phone, '') = '' AND id = "
+            "(SELECT lead_id FROM search_results WHERE id = ?)", (phone, result_id))
+
+
 def find_result_emails(search_id):
     """Second half of a search: read each place's website for contacts, several sites at a time,
     so the results page shows emails before anyone decides what to add."""
@@ -281,6 +291,7 @@ def find_result_emails(search_id):
             candidates = result["contacts"]
             execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ?, contact_form_url = ? WHERE id = ?",
                     (json.dumps(candidates), result["contact_form"], result_id), commit=False)
+            _save_phone(result_id, result.get("phone"))
             execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
             # Added to the CRM while we were still looking? Give the lead what we found.
             lead = query("SELECT l.id, l.email_candidates FROM search_results r JOIN leads l ON l.id = r.lead_id "
@@ -321,6 +332,7 @@ def find_result_emails(search_id):
             form = old["contact_form_url"] or result["contact_form"]
             execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ?, contact_form_url = ? WHERE id = ?",
                     (json.dumps(contacts), form, result_id), commit=False)
+            _save_phone(result_id, result.get("phone"))
             execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
             lead = query("SELECT l.id FROM search_results r JOIN leads l ON l.id = r.lead_id WHERE r.id = ?",
                          (result_id,), one=True)
