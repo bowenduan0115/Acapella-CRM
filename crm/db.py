@@ -266,6 +266,13 @@ CREATE INDEX idx_gigs_date ON gigs(gig_date);
 CREATE INDEX idx_gigs_tour ON gigs(tour_id);
 """
 
+# Some sites name the right person (e.g. "Chrissy Whalen, Vocal Music Teacher") without
+# an email. Lookups keep them as people to ask for, for calls and general inboxes.
+MIGRATION_6 = """
+ALTER TABLE leads ADD COLUMN people TEXT;           -- JSON [{"name", "role", "likely_email"}]
+ALTER TABLE search_results ADD COLUMN people TEXT;
+"""
+
 # Append new migrations here: (version_number, sql). Never edit old ones.
 MIGRATIONS = [
     (1, MIGRATION_1),
@@ -273,6 +280,7 @@ MIGRATIONS = [
     (3, MIGRATION_3),
     (4, MIGRATION_4),
     (5, MIGRATION_5),
+    (6, MIGRATION_6),
 ]
 
 

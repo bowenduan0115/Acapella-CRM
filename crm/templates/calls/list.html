@@ -17,7 +17,13 @@
       {% if not l.phone %}<a class="btn ghost small" href="{{ search_link(l) }}" target="_blank" rel="noopener">🔍 Look up their number</a>{% endif %}
     </div>
   </div>
+  {% set people = l.people | fromjson %}
+  {% if people %}
+  <div class="small">Ask for {% for p in people %}<strong>{{ p.name }}</strong> ({{ p.role }}){{ ' or ' if not loop.last }}{% endfor %}, and their email address.
+    {% for p in people if p.likely_email %}<span class="muted">Their email is probably {{ p.likely_email }} (guessed from the site's format; confirm it on the call).</span>{% endfor %}</div>
+  {% else %}
   <div class="small">Ask for <strong>{{ ask_for(l.category) }}</strong>, and their email address.</div>
+  {% endif %}
   {% if l.last_call %}<div class="small muted">Last time ({{ l.last_call_at | reltime }}): {{ l.last_call }}</div>{% endif %}
   <details class="call-log">
     <summary class="small">Log this call</summary>
@@ -28,6 +34,8 @@
         <div class="field"><label>How did it go?</label>
           <select name="outcome" data-call-outcome>{% for k, v in outcomes.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
         <div class="field" data-for-outcome="left_message call_back sent_form" hidden><label>Follow up on</label><input type="date" name="follow_up" value="{{ default_call_back }}"></div>
+        <div class="field" data-for-outcome="booked" hidden><label>Gig date</label><input type="date" name="gig_date" min="{{ today }}"></div>
+        <div class="field" data-for-outcome="booked" hidden><label>Time <span class="muted">(optional)</span></label><input type="time" name="start_time"></div>
       </div>
       <div class="row" data-for-outcome="got_email">
         <div class="field" style="flex:2"><label>Email</label><input type="email" name="email" placeholder="name@venue.org"></div>
@@ -42,7 +50,7 @@
 {% endmacro %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Call list</h1><p class="muted mb0">Leads with no email yet. One call to the front desk usually gets you the right person's email.</p></div>
+  <div><h1>Call list</h1><p class="muted mb0">Venues with no email yet. One call to the front desk usually gets you the right person (or books the gig on the spot).</p></div>
 </div>
 <form class="filters panel" method="get">
   <select name="tour"><option value="">Any tour</option>{% for t in tours %}<option value="{{ t.id }}" {{ 'selected' if args.tour == t.id|string }}>{{ t.name }}</option>{% endfor %}</select>
@@ -52,13 +60,13 @@
 
 <div class="panel">
   <h2>To call ({{ with_phone | length }})</h2>
-  {% for l in with_phone %}{{ call_card(l) }}{% else %}<p class="empty">Nobody to call. Every lead here has an email or no phone number.</p>{% endfor %}
+  {% for l in with_phone %}{{ call_card(l) }}{% else %}<p class="empty">Nobody to call. Every venue here has an email or no phone number.</p>{% endfor %}
 </div>
 
 {% if no_phone %}
 <div class="panel">
   <h2>No phone or email ({{ no_phone | length }})</h2>
-  <p class="small muted">Look up their number, or use their website's contact form. Once you have a number, add it on the lead's page (Edit).</p>
+  <p class="small muted">Look up their number, or use their website's contact form. Once you have a number, add it on the venue's page (Edit).</p>
   {% for l in no_phone %}{{ call_card(l) }}{% endfor %}
 </div>
 {% endif %}

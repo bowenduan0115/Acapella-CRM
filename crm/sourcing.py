@@ -253,6 +253,16 @@ def run_search(search_id):
     execute("UPDATE searches SET status = 'done', finished_at = ? WHERE id = ?", (now_iso(), search_id))
 
 
+def _save_people(result_id, people):
+    """People named on the venue's site without an email, for the result and its lead."""
+    if not people:
+        return
+    data = json.dumps(people)
+    execute("UPDATE search_results SET people = ? WHERE id = ?", (data, result_id), commit=False)
+    execute("UPDATE leads SET people = ? WHERE id = (SELECT lead_id FROM search_results WHERE id = ?)",
+            (data, result_id))
+
+
 def _save_phone(result_id, phone):
     """A phone number from the venue's website, for places the map had none for (and their leads)."""
     if not phone:
@@ -297,6 +307,7 @@ def find_result_emails(search_id):
             execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ?, contact_form_url = ? WHERE id = ?",
                     (json.dumps(candidates), result["contact_form"], result_id), commit=False)
             _save_phone(result_id, result.get("phone"))
+            _save_people(result_id, result.get("people"))
             execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
             # Added to the CRM while we were still looking? Give the lead what we found.
             lead = query("SELECT l.id, l.email_candidates FROM search_results r JOIN leads l ON l.id = r.lead_id "
@@ -338,6 +349,7 @@ def find_result_emails(search_id):
             execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ?, contact_form_url = ? WHERE id = ?",
                     (json.dumps(contacts), form, result_id), commit=False)
             _save_phone(result_id, result.get("phone"))
+            _save_people(result_id, result.get("people"))
             execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
             lead = query("SELECT l.id FROM search_results r JOIN leads l ON l.id = r.lead_id WHERE r.id = ?",
                          (result_id,), one=True)
@@ -371,12 +383,12 @@ def import_results(search_id, result_ids, user_id, owner_id=None, log=True):
         now = now_iso()
         cur = conn.execute(
             "INSERT INTO leads (name, category, address, city, state, postcode, lat, lon, phone, website, email, "
-            "email_status, owner_id, source, osm_key, search_id, contact_form_url, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?,?)",
+            "email_status, owner_id, source, osm_key, search_id, contact_form_url, people, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?,?,?)",
             (
                 r["name"], r["category"], r["address"], r["city"], r["state"], r["postcode"], r["lat"], r["lon"],
                 r["phone"], r["website"], r["email"], "found" if r["email"] else "missing", owner_id,
-                r["osm_key"], search_id, r["contact_form_url"], now, now,
+                r["osm_key"], search_id, r["contact_form_url"], r["people"], now, now,
             ),
         )
         lead_id = cur.lastrowid

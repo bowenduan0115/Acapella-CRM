@@ -126,6 +126,9 @@
         <dt>Owner</dt><dd>{% if owner %}{{ owner.name }}{% else %}<span class="muted">Unassigned</span>{% endif %}
           {% if lead.owner_id != g.user.id %}<form class="inline-form" method="post" action="{{ url_for('leads.claim', lead_id=lead.id) }}">{{ csrf_field() }}<button class="btn ghost small">Take it</button></form>{% endif %}</dd>
         <dt>Contact</dt><dd>{{ lead.contact_name or '—' }}{% if lead.contact_role %}<span class="muted"> · {{ lead.contact_role }}</span>{% endif %}</dd>
+        {% set people = lead.people | fromjson %}
+        {% if people %}<dt>Ask for</dt><dd>{% for p in people %}<div>{{ p.name }} <span class="muted">· {{ p.role }}</span>{% if p.likely_email %}<br><span class="small muted">probably {{ p.likely_email }} (guessed from the site's email format)</span>{% endif %}</div>{% endfor %}
+          <span class="small muted">Named on their website, without an email. Ask for them by name, or write to the main inbox for them.</span></dd>{% endif %}
         <dt>Email</dt><dd>{% if lead.email %}<a href="mailto:{{ lead.email }}">{{ lead.email }}</a> <span class="small muted">({{ EMAIL_STATUSES.get(lead.email_status, lead.email_status) }})</span>{% else %}{{ email_badge(lead) }}{% endif %}</dd>
         <dt>Phone</dt><dd>{% if lead.phone %}<a href="tel:{{ lead.phone }}">{{ lead.phone }}</a>{% else %}—{% endif %}</dd>
         {% if lead.contact_form_url %}<dt>Contact form</dt><dd><a href="{{ lead.contact_form_url | safe_url }}" target="_blank" rel="noopener">Message them on their website ↗</a></dd>{% endif %}

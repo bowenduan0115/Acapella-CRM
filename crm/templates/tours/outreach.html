@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% from "_macros.html" import status_badge with context %}
 {% block title %}Reach out · {{ tour.name }}{% endblock %}
+{% macro look_again(rows) %}
+  {% set with_site = rows | selectattr('website') | list %}
+  {% if with_site %}
+  <form method="post" action="{{ url_for('leads.bulk') }}" class="small" style="margin:.4rem 0">
+    {{ csrf_field() }}<input type="hidden" name="action" value="find_emails">
+    <input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}">
+    {% for l in with_site %}<input type="hidden" name="ids" value="{{ l.id }}">{% endfor %}
+    <button class="linkish">🔍 Check their {{ with_site|length }} website{{ 's' if with_site|length != 1 }} for emails again</button>
+    <span class="muted">(the email finder keeps improving)</span>
+  </form>
+  {% endif %}
+{% endmacro %}
 {% block content %}
 {% include "tours/_header.html" %}
 
@@ -55,9 +67,11 @@
   <div class="panel-head"><div><h2 class="mb0">☎ Call or use their website <span class="muted">({{ buckets.call|length }})</span></h2>
     <p class="small muted">No email found, but there's a phone number or a contact form. Calling is often the quickest way in (especially retirement communities: ask for the activities director).</p></div>
     {% if buckets.call %}<a class="btn small" href="{{ url_for('calls.index', tour=tour.id) }}">Open the call list →</a>{% endif %}</div>
+  {{ look_again(buckets.call | selectattr('website') | list) }}
   {% for l in buckets.call[:8] %}
+  {% set people = l.people | fromjson %}
   <div class="venue-line">
-    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}</span></div>
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if people %} · ask for {{ people[0].name }} ({{ people[0].role }}){% endif %}</span></div>
     <div class="small nowrap">{% if l.phone %}<a href="tel:{{ l.phone }}">☎ {{ l.phone }}</a>{% endif %}{% if l.contact_form_url %} · <a href="{{ l.contact_form_url | safe_url }}" target="_blank" rel="noopener">form ↗</a>{% endif %}</div>
   </div>
   {% endfor %}
@@ -68,6 +82,7 @@
 {% if buckets.nothing %}
 <details class="panel bucket">
   <summary><strong>？ No contact info yet ({{ buckets.nothing|length }})</strong> <span class="small muted">no email, phone or form found. Search for them, or take them off the tour.</span></summary>
+  {{ look_again(buckets.nothing) }}
   {% for l in buckets.nothing %}
   <div class="venue-line">
     <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if not l.website %} · no website{% endif %}</span></div>

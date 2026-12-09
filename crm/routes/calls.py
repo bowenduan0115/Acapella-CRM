@@ -9,13 +9,16 @@ from ..auth import login_required
 from ..contact_roles import ask_for
 from ..db import execute, now_iso, query
 from ..settings_store import local_today
-from ..tours import all_tours, tours_by_lead
+from ..tours import add_gig, all_tours, tours_by_lead
 from .leads import _get_lead, change_status
+from .tours import _clean_date, _clean_time
 
 bp = Blueprint("calls", __name__, url_prefix="/calls")
 
 OUTCOMES = {
     "got_email": "Got their email",
+    "interested": "Interested: talking dates",
+    "booked": "Booked a gig!",
     "left_message": "Left a message",
     "call_back": "Call back later",
     "sent_form": "Sent a message through their website",
@@ -82,11 +85,24 @@ def log_call(lead_id):
         execute(f"UPDATE leads SET {', '.join(f'{k} = ?' for k in updates)} WHERE id = ?", (*updates.values(), lead_id))
         who = ", ".join(x for x in (updates.get("contact_name"), updates.get("contact_role")) if x)
         summary = f"Got their email: {email}" + (f" ({who})" if who else "") + (f". {note}" if note else "")
-        flash(f"Saved {email} for {lead['name']}. It's ready for a campaign.", "success")
+        flash(f"Saved {email} for {lead['name']}. It's ready to email.", "success")
     elif outcome in ("left_message", "call_back", "sent_form"):
         when = form.get("follow_up") or (date.fromisoformat(local_today()) + timedelta(days=2 if outcome == "call_back" else 4)).isoformat()
         execute("UPDATE leads SET next_follow_up = ?, updated_at = ? WHERE id = ?", (when, now_iso(), lead_id))
         summary += f" (follow up {when})"
+    elif outcome == "interested":
+        if lead["status"] in ("new", "contacted", "replied"):
+            change_status(lead, "negotiating")
+    elif outcome == "booked":
+        gig_date = _clean_date(form.get("gig_date"))
+        if not gig_date:
+            flash("Add the date of the gig.", "error")
+            return redirect(request.referrer or url_for("calls.index"))
+        tour = query("SELECT tour_id FROM lead_tours WHERE lead_id = ? ORDER BY added_at DESC LIMIT 1", (lead_id,), one=True)
+        add_gig(lead_id, gig_date, _clean_time(form.get("start_time")), None, note, tour_id=tour["tour_id"] if tour else None,
+                user_id=g.user["id"])
+        summary = f"Booked on the phone for {gig_date}" + (f". {note}" if note else "")
+        flash(f"Booked {lead['name']} for {gig_date}. 🎶 It's on the schedule.", "success")
     elif outcome == "not_interested":
         change_status(lead, "not_interested")
     elif outcome == "wrong_number":

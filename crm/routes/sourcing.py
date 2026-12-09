@@ -83,7 +83,40 @@ def results(search_id):
         searched_categories=json.loads(search["categories"]), category=category, show=show,
         users=active_users(), tours=all_tours(), search_tour=get_tour(search["tour_id"]),
         skipped=skipped, skipped_total=sum(r["n"] for r in skipped),
+        max_radius=current_app.config["MAX_RADIUS_MILES"],
     )
+
+
+@bp.route("/<int:search_id>/wider", methods=["POST"])
+@login_required
+def wider(search_id):
+    """The same search, further out. Places already in the CRM show as added; new ones can be added."""
+    search = query("SELECT * FROM searches WHERE id = ?", (search_id,), one=True)
+    if search is None:
+        abort(404)
+    if search["stop_id"]:  # a tour stop: widen the stop so new venues join the tour
+        from ..tours import get_stop, search_stop
+
+        stop = get_stop(search["stop_id"])
+        if stop is not None:
+            radius = min(max(request.form.get("radius", type=float) or 0, stop["radius_miles"] + 5),
+                         current_app.config["MAX_RADIUS_MILES"])
+            new_id = search_stop(stop, g.user["id"], radius_miles=radius)
+            return redirect(url_for("sourcing.results", search_id=new_id))
+    max_radius = current_app.config["MAX_RADIUS_MILES"]
+    radius = request.form.get("radius", type=float) or 0
+    if radius <= search["radius_miles"]:
+        radius = search["radius_miles"] + 5
+    radius = min(radius, max_radius)
+    if radius <= search["radius_miles"]:
+        flash(f"That's already as far as a search goes ({max_radius:g} miles).", "error")
+        return redirect(url_for("sourcing.results", search_id=search_id))
+    new_id = create_search(search["location_query"], radius, json.loads(search["categories"]), g.user["id"],
+                           search["tour_id"])
+    submit(run_search, new_id)
+    flash(f"Searching {radius:g} miles around {search['location_query']}. Places you already have are marked "
+          "“in CRM”; choose “Not in the CRM yet” to see just what's new.", "success")
+    return redirect(url_for("sourcing.results", search_id=new_id))
 
 
 @bp.route("/<int:search_id>/progress")

@@ -786,6 +786,74 @@ def district_links(html, base_url):
     return links[:MAX_DISTRICT_PAGES]
 
 
+# --- People named without an email, and the site's email format -----------------------
+
+MAX_PEOPLE = 3
+EMAIL_FORMATS = {
+    "first.last": lambda f, l: f"{f}.{l}", "flast": lambda f, l: f"{f[0]}{l}", "firstl": lambda f, l: f"{f}{l[0]}",
+    "last.f": lambda f, l: f"{l}.{f[0]}", "lastf": lambda f, l: f"{l}{f[0]}", "first_last": lambda f, l: f"{f}_{l}",
+    "f.last": lambda f, l: f"{f[0]}.{l}", "firstlast": lambda f, l: f"{f}{l}", "last.first": lambda f, l: f"{l}.{f}",
+    "first": lambda f, l: f, "last": lambda f, l: l,
+}
+
+
+UNMISTAKABLE_FORMATS = {"first.last", "first_last", "last.first"}
+
+
+def _name_parts(name):
+    words = [re.sub(r"[^a-z]", "", w.lower()) for w in (name or "").split()
+             if not re.fullmatch(HONORIFIC, w, re.I)]
+    words = [w for w in words if w]
+    return (words[0], words[-1]) if len(words) >= 2 else None
+
+
+def email_format(contacts, site):
+    """The site's address format ("first.last", "flast"…), if at least two named people show it."""
+    votes = {}
+    for c in contacts:
+        parts = _name_parts(c.get("name"))
+        local, _, domain = c["email"].partition("@")
+        if not parts or _registrable(domain) != site:
+            continue
+        for key, build in EMAIL_FORMATS.items():
+            if build(*parts) == local:
+                votes[key] = votes.get(key, 0) + 1
+    best = max(votes.items(), key=lambda kv: kv[1], default=(None, 0))
+    if best[1] >= 2:
+        return best[0]
+    # One example is enough for a format that spells out both names ("jennifer_obrien").
+    return best[0] if best[1] == 1 and best[0] in UNMISTAKABLE_FORMATS else None
+
+
+def named_people(html, category):
+    """People listed with the job we're after but no email ("Chrissy Whalen — Vocal Music Teacher")."""
+    roles = roles_for(category)
+    banned = _not_name_words()
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "noscript", "template"]):
+        tag.decompose()
+    lines = [" ".join(line.split()) for line in soup.get_text("\n").splitlines()]
+    lines = [line for line in lines if line]
+    found = []
+    for i, line in enumerate(lines):
+        if len(line) > 90 or "@" in line or not _find_phrase(line, roles["best"]):
+            continue
+        segments = [seg.strip(" .,:;-–—|·•*") for seg in _split_segments(line)]
+        titles = [seg for seg in segments if _is_title(seg) and _find_phrase(seg, roles["best"])]
+        if not titles or _find_phrase(titles[0], AVOID_ROLES):
+            continue
+        name = next((n for n in (_looks_like_name(seg, banned) for seg in segments) if n), None)
+        if name is None:  # name on its own line just before or after the title
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(lines) and len(lines[j]) <= 40:
+                    name = _looks_like_name(lines[j], banned)
+                    if name:
+                        break
+        if name and all(p["name"].lower() != name.lower() for p in found):
+            found.append({"name": name, "role": titles[0]})
+    return found
+
+
 def rank_contacts(contacts):
     return sorted(contacts, key=lambda c: -c["score"])
 
@@ -835,7 +903,7 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     people listed with this school's name). If that finds nobody matching, and a `renderer` is given,
     pages are opened again in a real browser, for directories built with JavaScript.
     """
-    empty = {"contacts": [], "contact_form": None, "phone": None}
+    empty = {"contacts": [], "contact_form": None, "phone": None, "people": []}
     url = _normalize_url(website)
     if not url:
         return empty
@@ -844,6 +912,7 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     state = {"form": None, "form_rank": -1}
     fallback = []
     phones = {}
+    people = []
     words = venue_words(venue_name)
     start_path = urlparse(url).path.rstrip("/")
     if start_path.lower().endswith((".htm", ".html", ".php", ".asp", ".aspx")) and "/" not in start_path.strip("/"):
@@ -873,6 +942,9 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
         if not outside:
             for number, weight in page_phones(html).items():
                 phones[number] = phones.get(number, 0) + weight
+            for person in named_people(html, category):
+                if all(p["name"].lower() != person["name"].lower() for p in people):
+                    people.append(person)
         rank = _form_rank(page_url)
         if rank is not None and (state["form"] is None or rank > state["form_rank"]) and has_contact_form(html):
             state["form"], state["form_rank"] = page_url, rank
@@ -957,9 +1029,27 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     if not found and fallback:
         merge(fallback[:2])
     ranked = rank_contacts([found[e] for e in order])
-    return {"contacts": [{k: c[k] for k in ("email", "name", "role", "match")} for c in ranked],
-            "contact_form": state["form"],
-            "phone": max(phones, key=phones.get) if phones else None}
+    contacts = [{k: c[k] for k in ("email", "name", "role", "match")} for c in ranked]
+    return {"contacts": contacts, "contact_form": state["form"],
+            "phone": max(phones, key=phones.get) if phones else None,
+            "people": _people_to_ask_for(people, contacts, site)}
+
+
+def _people_to_ask_for(people, contacts, site):
+    """Named people we have no email for (unless they're already a matched contact), with a likely
+    address when the site's format is clear. Only worth it when nobody matching has an email."""
+    if any(c["match"] == "best" for c in contacts):
+        return []
+    have = {(c.get("name") or "").lower() for c in contacts}
+    fmt = email_format(contacts, site)
+    out = []
+    for p in people:
+        if p["name"].lower() in have:
+            continue
+        parts = _name_parts(p["name"])
+        likely = f"{EMAIL_FORMATS[fmt](*parts)}@{site}" if fmt and parts else ""
+        out.append({"name": p["name"], "role": p["role"], "likely_email": likely})
+    return out[:MAX_PEOPLE]
 
 
 def find_contacts(website, category=None, fetcher=None, renderer=None, venue_name=None):
@@ -1010,10 +1100,10 @@ def lookup(website, category=None, user_agent=None, render=False, venue_name=Non
     try:
         result = find_site(website, category=category, fetcher=fetcher, renderer=renderer, venue_name=venue_name)
         return {"contacts": normalize_candidates(result["contacts"]), "contact_form": result["contact_form"],
-                "phone": result.get("phone")}
+                "phone": result.get("phone"), "people": result.get("people") or []}
     except Exception:  # never let one bad site break a batch
         logging.getLogger(__name__).exception("Email lookup failed for %s", website)
-        return {"contacts": [], "contact_form": None, "phone": None}
+        return {"contacts": [], "contact_form": None, "phone": None, "people": []}
     finally:
         if renderer is not None:
             renderer.close()
@@ -1047,7 +1137,21 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
         execute("UPDATE leads SET contact_form_url = ? WHERE id = ?", (result["contact_form"], lead_id))
     if result.get("phone"):
         execute("UPDATE leads SET phone = ? WHERE id = ? AND COALESCE(phone, '') = ''", (result["phone"], lead_id))
+    save_people(lead_id, result.get("people"))
     return apply_candidates(lead_id, normalize_candidates(result["contacts"]), user_id=user_id)
+
+
+def save_people(lead_id, people):
+    """Keep the people a lookup named (replacing an older list only with a non-empty one)."""
+    if people:
+        execute("UPDATE leads SET people = ? WHERE id = ?", (json.dumps(people), lead_id))
+
+
+def stored_people(row):
+    try:
+        return json.loads(row["people"]) if row["people"] else []
+    except (ValueError, IndexError, KeyError):
+        return []
 
 
 def apply_candidates(lead_id, candidates, user_id=None):

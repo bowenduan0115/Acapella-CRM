@@ -48,3 +48,17 @@ def test_call_outcomes_not_interested_and_wrong_number(admin, app):
         assert scalar("SELECT email FROM leads WHERE id = ?", (b,)) in (None, "")
     page = admin.get("/calls/").data.decode()
     assert "<strong>Pine Manor</strong>" not in page and "No phone or email (1)" in page
+
+
+def test_booking_a_gig_on_the_phone(admin, app):
+    from conftest import make_lead
+    lead_id = make_lead(admin, name="Maple Grove Senior Living", category="senior_living", email="", phone="203-555-0142")
+    admin.post(f"/calls/{lead_id}", data={"outcome": "booked", "gig_date": "2027-05-01", "start_time": "14:00",
+                                          "note": "Spoke to Linda in activities"})
+    with app.app_context():
+        assert scalar("SELECT status FROM leads WHERE id = ?", (lead_id,)) == "booked"
+        gig = query("SELECT * FROM gigs WHERE lead_id = ?", (lead_id,), one=True)
+        assert (gig["gig_date"], gig["start_time"]) == ("2027-05-01", "14:00")
+    admin.post(f"/calls/{lead_id}", data={"outcome": "interested"})  # booked venues aren't moved back
+    with app.app_context():
+        assert scalar("SELECT status FROM leads WHERE id = ?", (lead_id,)) == "booked"

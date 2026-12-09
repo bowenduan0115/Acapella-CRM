@@ -140,3 +140,20 @@ def test_stop_form_validation(admin, app, monkeypatch):
     _add_stop(admin, tour_id, start_date="2027-03-05", end_date="2027-03-01")
     with app.app_context():
         assert scalar("SELECT COUNT(*) FROM tour_stops") == 0
+
+
+def test_any_search_can_be_widened(admin, app, monkeypatch):
+    _fake_map(monkeypatch, NEAR)
+    resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "5", "categories": ["library", "senior_living"]})
+    first = int(resp.location.rstrip("/").split("/")[-1])
+    admin.post(f"/find/{first}/import", data={"all_new": "1"})
+    _fake_map(monkeypatch, WIDE)
+    resp = admin.post(f"/find/{first}/wider", data={"radius": "20"})
+    second = int(resp.location.rstrip("/").split("/")[-1])
+    assert second != first
+    with app.app_context():
+        assert scalar("SELECT radius_miles FROM searches WHERE id = ?", (second,)) == 20
+        new = [r["name"] for r in query("SELECT name FROM search_results WHERE search_id = ? AND lead_id IS NULL "
+                                        "AND skip_reason IS NULL", (second,))]
+    assert new == ["Elm Assisted Living"]
+    assert "Search wider" in admin.get(f"/find/{second}").data.decode()

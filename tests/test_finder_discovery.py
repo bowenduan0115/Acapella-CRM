@@ -113,3 +113,32 @@ def test_search_saves_a_phone_from_the_website(admin, app, monkeypatch):
     admin.post(f"/find/{search_id}/import", data={"all_new": "1"})
     with app.app_context():
         assert scalar("SELECT phone FROM leads WHERE name = 'Elm Cafe'") == "(203) 555-0100"
+
+
+def test_people_named_without_an_email_are_kept_to_ask_for():
+    fetcher = PagesFetcher({
+        "https://oakschool.org": '<a href="/staff">Staff</a>',
+        "https://oakschool.org/staff": (
+            '<div><h3>Chrissy Whalen</h3><p>Vocal Music Teacher</p></div>'
+            '<div><p>Tom Reed, Principal treed@oakschool.org</p></div>'
+            '<div><p>Ann Cole, Librarian acole@oakschool.org</p></div>'
+            '<div><p>Main office: info@oakschool.org</p></div>'),
+    })
+    found = enrich.find_site("oakschool.org", "school", fetcher=fetcher, venue_name="Oak School")
+    assert found["people"] == [{"name": "Chrissy Whalen", "role": "Vocal Music Teacher",
+                                "likely_email": "cwhalen@oakschool.org"}]  # format learned from treed@, acole@
+
+
+def test_no_people_or_guesses_when_the_right_person_has_an_email():
+    fetcher = PagesFetcher({"https://oakschool.org": '<p>Choir Director: Ms. Rivera, arivera@oakschool.org</p>'
+                                                   '<p>Chrissy Whalen</p><p>Vocal Music Teacher</p>'})
+    found = enrich.find_site("oakschool.org", "school", fetcher=fetcher)
+    assert found["contacts"][0]["match"] == "best" and found["people"] == []
+
+
+def test_email_format_needs_two_examples():
+    contacts = [{"email": "treed@oak.org", "name": "Tom Reed"}]
+    assert enrich.email_format(contacts, "oak.org") is None
+    contacts.append({"email": "acole@oak.org", "name": "Ms. Ann Cole"})
+    assert enrich.email_format(contacts, "oak.org") == "flast"
+    assert enrich.email_format([{"email": "jennifer_obrien@w.org", "name": "Jennifer OBrien"}], "w.org") == "first_last"
