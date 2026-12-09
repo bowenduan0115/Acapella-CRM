@@ -261,6 +261,16 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
     return kept
 
 
+def wants_high_end(form):
+    """High-end only unless the form says "All venues" (the default for new stops and searches)."""
+    choice = form.get("venues")
+    if choice in ("high", "all"):
+        return choice == "high"
+    if "high_end" in form:
+        return form.get("high_end") == "1"
+    return True
+
+
 def create_search(location, radius_miles, categories, user_id, tour_id=None, stop_id=None, high_end=False):
     return execute(
         "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at, tour_id, stop_id, "

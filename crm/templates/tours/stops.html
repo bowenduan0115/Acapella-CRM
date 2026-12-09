@@ -20,8 +20,11 @@
       {% endfor %}
     </div>
   </div>
-  <label class="inline"><input type="checkbox" name="high_end" value="1"> 💎 <strong>High-end venues only</strong>
-    <span class="small muted">— private schools, upscale senior living, fine dining… (likely to have a budget). Others are still listed on the search page.</span></label>
+  <div class="field"><label>Which venues</label>
+    <div class="checks">
+      <label><input type="radio" name="venues" value="high" {{ '' if False else 'checked' }}> 💎 <strong>High-end only</strong> <span class="small muted">(default) private schools, upscale senior living, fine dining… likely to have a budget</span></label>
+      <label><input type="radio" name="venues" value="all" {{ 'checked' if False }}> All venues <span class="small muted">(every school, library, senior home… that isn't skipped)</span></label>
+    </div></div>
 {% endmacro %}
 
 {% if not stops %}

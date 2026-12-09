@@ -14,7 +14,7 @@ from ..auth import active_users, login_required
 from ..constants import LEAD_STATUSES
 from ..db import execute, now_iso, query
 from ..settings_store import get_setting, local_today
-from ..sourcing import SEARCHABLE_CATEGORIES, SourcingError
+from ..sourcing import SEARCHABLE_CATEGORIES, SourcingError, wants_high_end
 from ..tours import (add_gig, add_leads, create_stop, excluded_leads, get_stop, get_tour, leads_by_location,
                      remove_leads, search_stop, tour_gigs, tour_stops)
 
@@ -261,7 +261,7 @@ def _stop_form():
         "radius": radius,
         "categories": [c for c in form.getlist("categories") if c in SEARCHABLE_CATEGORIES],
         "notes": form.get("notes", "").strip() or None,
-        "high_end": form.get("high_end") == "1",
+        "high_end": wants_high_end(form),
     }
 
 

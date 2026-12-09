@@ -71,3 +71,21 @@ def test_public_magnets_and_charters_are_not_high_end():
     assert _tier("Elm City College Preparatory", "school") is None
     assert _tier("Capital Preparatory Magnet School", "school") is None
     assert _tier("Watkinson School", "school", site_text="Tuition & Financial Aid. An independent school.") == "high"
+
+
+def test_high_end_is_the_default_and_all_venues_is_a_choice(admin, app, monkeypatch):
+    monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: ELEMENTS)
+    page = admin.get("/find/").data.decode()
+    assert 'name="venues" value="high"  checked' in page or 'value="high" checked' in page.replace("  ", " ")
+    default = admin.post("/find/", data={"location": "New Haven, CT", "radius": "5", "categories": ["school"]})
+    everything = admin.post("/find/", data={"location": "New Haven, CT", "radius": "5", "categories": ["school"],
+                                            "venues": "all"})
+    with app.app_context():
+        assert [r["high_end"] for r in query("SELECT high_end FROM searches ORDER BY id")] == [1, 0]
+    assert "Elm Street School" not in admin.get(default.location).data.decode()
+    assert "Elm Street School" in admin.get(everything.location).data.decode()
+    tour_id = make_tour(admin)
+    admin.post(f"/tours/{tour_id}/stops", data={"place": "New Haven, CT", "radius": "5", "categories": ["school"]})
+    with app.app_context():
+        assert scalar("SELECT high_end FROM tour_stops") == 1

@@ -23,7 +23,7 @@ def _search(admin, monkeypatch, contacts=CHOIR, **extra):
                 "contact_form": "https://mainlib.org/contact" if "mainlib" in website else None}
 
     monkeypatch.setattr(enrich, "find_site", fake_find)
-    data = {"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"], **extra}
+    data = {"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"], "venues": "all", **extra}
     resp = admin.post("/find/", data=data)
     return int(resp.location.rstrip("/").split("/")[-1]), seen
 

@@ -81,7 +81,7 @@ def test_search_and_import_flow(admin, app, monkeypatch):
     monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
     monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: OVERPASS_ELEMENTS)
     monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": [{"email": "events@mainlib.org"}], "contact_form": None})
-    resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"]})
+    resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "10", "categories": ["library", "senior_living"], "venues": "all"})
     search_id = int(resp.location.rstrip("/").split("/")[-1])
     page = admin.get(f"/find/{search_id}").data.decode()
     assert "Main Library" in page and "Elm Assisted Living" in page

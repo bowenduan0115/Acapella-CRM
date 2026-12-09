@@ -8,7 +8,7 @@ from ..db import query, scalar
 from ..enrich import enrich_many
 from ..jobs import submit
 from ..settings_store import get_setting
-from ..sourcing import SEARCHABLE_CATEGORIES, create_search, import_results, run_search
+from ..sourcing import SEARCHABLE_CATEGORIES, create_search, import_results, run_search, wants_high_end
 from ..tours import add_leads, all_tours, get_tour, parse_tour_id
 
 bp = Blueprint("sourcing", __name__, url_prefix="/find")
@@ -33,7 +33,7 @@ def index():
             flash(f"Radius must be between 0.5 and {max_radius} miles.", "error")
         else:
             search_id = create_search(location, radius, categories, g.user["id"], parse_tour_id(request.form.get("tour_id")),
-                                      high_end=request.form.get("high_end") == "1")
+                                      high_end=wants_high_end(request.form))
             submit(run_search, search_id)
             return redirect(url_for("sourcing.results", search_id=search_id))
     searches = query(

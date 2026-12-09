@@ -18,7 +18,7 @@ def _fake_map(monkeypatch, elements):
 
 def _add_stop(client, tour_id, **fields):
     data = {"place": "New Haven, CT", "start_date": "2027-03-02", "end_date": "2027-03-03", "radius": "5",
-            "categories": ["library", "senior_living"]}
+            "categories": ["library", "senior_living"], "venues": "all"}
     data.update(fields)
     return client.post(f"/tours/{tour_id}/stops", data=data)
 
@@ -144,7 +144,7 @@ def test_stop_form_validation(admin, app, monkeypatch):
 
 def test_any_search_can_be_widened(admin, app, monkeypatch):
     _fake_map(monkeypatch, NEAR)
-    resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "5", "categories": ["library", "senior_living"]})
+    resp = admin.post("/find/", data={"location": "New Haven, CT", "radius": "5", "categories": ["library", "senior_living"], "venues": "all"})
     first = int(resp.location.rstrip("/").split("/")[-1])
     admin.post(f"/find/{first}/import", data={"all_new": "1"})
     _fake_map(monkeypatch, WIDE)

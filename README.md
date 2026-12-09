@@ -10,7 +10,7 @@ A web app for your group to **find venues near any tour stop, email them, follow
 - **Everything is tracked.** Each venue has a pipeline stage (New → Contacted → Replied → In talks → Booked), an owner, notes, follow-up reminders, its full email thread and a timeline of every action. A team activity feed shows who did what.
 - **Built for a team.** Members get their own logins; admins manage members and settings.
 - **Scheduled, never sudden.** Emails are scheduled for the next workday morning in each venue's own time zone (weekends and holidays skipped). Before scheduling to several venues you see who gets what, a preview and the send times. Under Emails → Scheduled you can cancel a whole batch or one venue, or pause all sending.
-- **High-end filter.** Venues get a 💎 high-end or "tight budget" label from their name, map data and website (tuition, entrance fees, district websites, Title I…). Stops and searches can keep only high-end venues; lists filter by it. Rules are in `crm/venue_tiers.py`.
+- **High-end filter.** Venues get a 💎 high-end or "tight budget" label from their name, map data and website (tuition, entrance fees, district websites, Title I…). Stops and searches keep only high-end venues by default (choose “All venues” to include everything); lists filter by it. Rules are in `crm/venue_tiers.py`.
 - **Stays within email rules.** It enforces a sending window and a daily limit, and adds a mailing address and unsubscribe link to every email (as the US CAN-SPAM law requires). It never emails anyone who opted out.
 - **Safe to try.** Dry-run mode records emails without sending them until you connect the group account.
 
