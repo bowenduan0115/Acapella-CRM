@@ -229,3 +229,15 @@ a.badge.teal:hover { background: #c4ebe7; }
   .stop-card { grid-template-columns: 1fr; }
   .stop-card .stop-actions { justify-content: flex-start; }
 }
+
+/* Phones: the sidebar becomes a compact top bar with a scrollable row of sections */
+@media (max-width: 760px) {
+  .sidebar { padding: .5rem .75rem; display: flex; flex-direction: column; gap: .35rem; }
+  .sidebar .logo { font-size: 1rem; margin: 0; }
+  .sidebar .logo span { display: none; }
+  .sidebar nav { display: flex; gap: .25rem; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: .15rem; }
+  .sidebar nav a { white-space: nowrap; padding: .4rem .6rem; margin: 0; }
+  .sidebar .me { display: none; }
+  .page-head { flex-direction: column; align-items: flex-start; }
+  .call-actions .btn { padding: .55rem .8rem; }  /* bigger tap targets for calling */
+}

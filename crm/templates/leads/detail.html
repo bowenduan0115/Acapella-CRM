@@ -85,7 +85,28 @@
     </div>
 
     <div class="panel" id="timeline">
-      <h2>Timeline</h2>
+      <div class="panel-head"><h2 class="mb0">Timeline</h2>{% if lead.phone %}<a class="btn secondary small" href="tel:{{ lead.phone }}">☎ Call {{ lead.phone }}</a>{% endif %}</div>
+      <details class="call-log mb0">
+        <summary class="small"><strong>☎ Log a call</strong></summary>
+        <form method="post" action="{{ url_for('calls.log_call', lead_id=lead.id) }}">
+          {{ csrf_field() }}
+          <input type="hidden" name="back" value="{{ url_for('leads.detail', lead_id=lead.id) }}#timeline">
+          <div class="row">
+            <div class="field"><label>How did it go?</label>
+              <select name="outcome" data-call-outcome>{% for k, v in call_outcomes.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+            <div class="field" data-for-outcome="left_message call_back sent_form" hidden><label>Follow up on</label><input type="date" name="follow_up"></div>
+            <div class="field" data-for-outcome="booked" hidden><label>Gig date</label><input type="date" name="gig_date" min="{{ today }}"></div>
+            <div class="field" data-for-outcome="booked" hidden><label>Time</label><input type="time" name="start_time"></div>
+          </div>
+          <div class="row" data-for-outcome="got_email">
+            <div class="field" style="flex:2"><label>Email</label><input type="email" name="email" placeholder="name@venue.org"></div>
+            <div class="field"><label>Name</label><input type="text" name="contact_name"></div>
+            <div class="field"><label>Title</label><input type="text" name="contact_role"></div>
+          </div>
+          <div class="field"><label>Note <span class="muted">(optional)</span></label><input type="text" name="note" placeholder="Who you spoke to, best time to call…"></div>
+          <button class="btn small">Save</button>
+        </form>
+      </details>
       <form method="post" action="{{ url_for('leads.add_note', lead_id=lead.id) }}" class="mb0">
         {{ csrf_field() }}
         <div class="field"><textarea name="note" rows="3" placeholder="Add a note: phone call, voicemail, who you spoke to, pricing discussed…" style="min-height:70px"></textarea></div>

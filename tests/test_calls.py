@@ -62,3 +62,14 @@ def test_booking_a_gig_on_the_phone(admin, app):
     admin.post(f"/calls/{lead_id}", data={"outcome": "interested"})  # booked venues aren't moved back
     with app.app_context():
         assert scalar("SELECT status FROM leads WHERE id = ?", (lead_id,)) == "booked"
+
+
+def test_log_a_call_from_the_venue_page(admin, app):
+    lead_id = make_lead(admin, name="Oak High", category="school", email="office@oak.org", phone="203-555-0150")
+    page = admin.get(f"/leads/{lead_id}").data.decode()
+    assert "Log a call" in page and 'href="tel:203-555-0150"' in page
+    resp = admin.post(f"/calls/{lead_id}", data={"outcome": "interested", "note": "Choir director wants spring dates",
+                                                 "back": f"/leads/{lead_id}#timeline"})
+    assert resp.location.endswith(f"/leads/{lead_id}#timeline")
+    with app.app_context():
+        assert scalar("SELECT status FROM leads WHERE id = ?", (lead_id,)) == "negotiating"

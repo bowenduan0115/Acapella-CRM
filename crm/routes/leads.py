@@ -243,8 +243,14 @@ def detail(lead_id):
         reply_subject=reply_subject, merge_fields=MERGE_FIELDS,
         candidates=stored_candidates(lead),
         lead_tour_list=tours_by_lead([lead_id]).get(lead_id, []), tours=all_tours(),
-        gigs=lead_gigs(lead_id), today=local_today(),
+        gigs=lead_gigs(lead_id), today=local_today(), call_outcomes=_call_outcomes(),
     )
+
+
+def _call_outcomes():
+    from .calls import OUTCOMES
+
+    return OUTCOMES
 
 
 @bp.route("/<int:lead_id>/edit", methods=["GET", "POST"])
