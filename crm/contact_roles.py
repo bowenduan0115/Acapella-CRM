@@ -111,6 +111,10 @@ AVOID_ROLES = [
     "athletics", "athletic", "coach", "transportation", "food services", "cafeteria", "maintenance", "facilities",
     "technology", "help desk", "it support", "registrar", "financial aid", "counselor", "counseling",
     "attendance", "privacy", "compliance", "media inquiries", "press",
+    # Legal notices that districts print on every school's pages: never the school's own contact.
+    "title ix", "section 504", "504 coordinator", "superintendent", "civil rights", "nondiscrimination",
+    "non-discrimination", "affirmative action", "equity officer", "complaints", "ombudsman", "webmaster",
+    "web master", "accessibility",
 ]
 
 # Words in link text or addresses that point at pages worth reading (staff

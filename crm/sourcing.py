@@ -336,7 +336,16 @@ def _save_phone(result_id, phone):
 
 def find_result_emails(search_id):
     """Second half of a search: read each place's website for contacts, several sites at a time,
-    so the results page shows emails before anyone decides what to add."""
+    so the results page shows emails before anyone decides what to add. Afterwards, addresses
+    that turned up for several venues are marked and taken off as main emails."""
+    from . import enrich
+    try:
+        _find_result_emails(search_id)
+    finally:
+        enrich.flag_shared_contacts(search_id)
+
+
+def _find_result_emails(search_id):
     from . import enrich
 
     # Places already in the CRM whose website was checked before: show what was found then.
@@ -377,7 +386,7 @@ def find_result_emails(search_id):
                 if result["contact_form"]:
                     execute("UPDATE leads SET contact_form_url = COALESCE(contact_form_url, ?) WHERE id = ?",
                             (result["contact_form"], lead["id"]))
-                enrich.apply_candidates(lead["id"], candidates, user_id=None)
+                enrich.apply_candidates(lead["id"], candidates, user_id=None, moved_to=result.get("moved_to"))
 
     # Pass 2 (closer look): where nobody useful turned up, open the pages in a real browser, for
     # staff directories built with JavaScript. Slower, so it runs after everything else is shown.
@@ -463,8 +472,10 @@ def import_results(search_id, result_ids, user_id, owner_id=None, log=True):
         created.append(lead_id)
     conn.commit()
     # The search already read their websites: copy over the contacts it found.
-    from .enrich import apply_candidates
+    from .enrich import apply_candidates, flag_shared_contacts
 
     for lead_id, candidates in looked_up:
         apply_candidates(lead_id, candidates, user_id=user_id)
+    if looked_up:
+        flag_shared_contacts(search_id, user_id=user_id)
     return created

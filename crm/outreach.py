@@ -34,11 +34,16 @@ def enroll_leads(lead_ids, campaign_id, user_id=None):
     first_delay = steps[0]["delay_days"]
     result = {"enrolled": [], "skipped": []}
     conn = get_db()
+    batch = {}   # email -> venue name, for venues enrolled in this batch
     for lead_id in lead_ids:
         lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
         if lead is None:
             continue
         reason = None
+        email = (lead["email"] or "").lower()
+        twin = batch.get(email) or (email and query(
+            "SELECT l.name FROM enrollments e JOIN leads l ON l.id = e.lead_id WHERE lower(l.email) = ? "
+            "AND e.status = 'active' AND l.id != ? LIMIT 1", (email, lead_id), one=True))
         if lead["opted_out"]:
             reason = "opted out"
         elif not lead["email"]:
@@ -51,9 +56,13 @@ def enroll_leads(lead_ids, campaign_id, user_id=None):
             reason = "already in an active campaign"
         elif scalar("SELECT COUNT(*) FROM enrollments WHERE lead_id = ? AND campaign_id = ?", (lead_id, campaign_id)):
             reason = "already went through this campaign"
+        elif twin:
+            # Two venues sharing one inbox (campuses of one school): it gets these emails once.
+            reason = f"same email as {twin if isinstance(twin, str) else twin['name']}, which is getting these emails"
         if reason:
             result["skipped"].append((lead["name"], reason))
             continue
+        batch[email] = lead["name"]
         now = utcnow()
         conn.execute(
             "INSERT INTO enrollments (lead_id, campaign_id, next_send_at, enrolled_by, created_at, updated_at) "

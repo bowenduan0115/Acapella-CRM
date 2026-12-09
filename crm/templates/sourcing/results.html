@@ -89,7 +89,9 @@
       <td><strong>{{ r.name }}</strong>{% if r.skip_reason %} <span class="badge gray">{{ r.skip_reason }}</span>{% endif %}<span class="sub">{{ LEAD_CATEGORIES.get(r.category, r.category) }}{% if r.address or r.city %} · {{ [r.address, r.city, r.state] | select | join(', ') }}{% endif %}</span></td>
       <td class="nowrap">{{ r.distance_miles }} mi</td>
       <td class="small">
-        {% set found = r.email_candidates | fromjson %}
+        {% set all_found = r.email_candidates | fromjson %}
+        {% set found = all_found | rejectattr('elsewhere') | rejectattr('match', 'equalto', 'avoid') | list %}
+        {% set set_aside = all_found | length - found | length %}
         {% if found %}
           {% set best = found[0] %}
           <div>✉ <strong>{{ best.email }}</strong>{% if best.match == 'best' %} <span class="badge green">Right person</span>{% endif %}</div>
@@ -101,6 +103,8 @@
             {% for c in found[1:] %}<div>{{ c.email }}{% if c.name or c.role %} <span class="muted">· {{ [c.name, c.role] | select | join(', ') }}</span>{% endif %}{% if c.match == 'best' %} <span class="badge green">Right person</span>{% endif %}</div>{% endfor %}
           </details>
           {% endif %}
+          {% if set_aside %}<div class="muted" title="Addresses for other purposes (HR, legal notices) or ones that also turned up for other venues">{{ set_aside }} set aside as not this venue's</div>{% endif %}
+        {% elif set_aside %}<span class="muted" title="Addresses for other purposes (HR, legal notices) or ones that also turned up for other venues">No email for this venue ({{ set_aside }} set aside as not theirs)</span>
         {% elif r.email %}✉ {{ r.email }} <span class="muted">(from the map)</span>
         {% elif r.lookup_status == 'pending' %}<span class="muted"><span class="spinner"></span> checking their website…</span>
         {% elif r.lookup_status == 'deep' %}<span class="muted"><span class="spinner"></span> taking a closer look…</span>

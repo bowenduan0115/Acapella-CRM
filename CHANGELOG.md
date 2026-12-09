@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Contacts must belong to their venue.** An address that turns up for several venues on different websites (a district official's address printed on every school's page, a district-wide staff list) is set aside, unless the person's title or the mailbox names the venue ("El Camino and El Primero Principal", galarza@) or it's one organization's general inbox (info@ shared by campuses). Typed-in, confirmed and already-emailed addresses are never touched. A venue's page warns when its email is the same as another venue's
+- Legal-notice and HR-type contacts (Title IX, Section 504, superintendent, compliance, complaints…) are kept as alternatives but never picked as a venue's email; on a school's pages inside a district site, the district's footer doesn't count; staff entries that say they work at another building ("Building: Dahl Elementary") are dropped; website-platform help desks (School Loop, Finalsite, Edlio…) are ignored
+- When a venue's website now opens another venue's site (a closed or merged school), nothing there is used and the venue's history says it may have closed
+- A campaign never emails the same inbox twice for two venues that share it
+- Searches survive busy map servers: several servers, retried for a few minutes. Search wider adds the next venues out even where the closest 150 per type were already found
 - **Tour-centered workflow.** A tour page with four tabs that follow the work: Stops, Venues, Reach out, Schedule. Adding a stop (place, dates, radius, venue types) searches around it, and every venue found joins the tour by itself. **Search wider** re-searches a stop (or any search) further out and adds only new venues; venues you take off a tour stay off
 - **Reach out** sorts a tour's venues: replies to answer, ready to email (start an email sequence in one click), call or use their form, no contact info, waiting for a reply
 - **Gigs and schedule:** book a gig from the tour's Schedule tab, a venue's page or the call list (marks it booked); see everything under Gigs; export to any calendar (.ics)

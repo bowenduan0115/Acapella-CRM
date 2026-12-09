@@ -46,6 +46,10 @@ IGNORED_DOMAINS = {
     "domain.org", "address.com", "company.com", "mysite.com", "website.com", "test.com", "email.org",
     "ingest.sentry.io", "wix.com", "shopify.com", "mailchimp.com", "latofonts.com", "typemade.mx",
     "indiantypefoundry.com", "lab6.com", "fontawesome.com", "googlegroups.com",
+    # Website platforms that schools and venues use: their help desks, not the venue.
+    "schoolloop.com", "finalsite.com", "edlio.com", "schoolmessenger.com", "blackboard.com", "apptegy.com",
+    "parentsquare.com", "schoolwires.com", "schoolwires.net", "campussuite.com", "thrillshare.com",
+    "cms4schools.com", "schoolpointe.com", "weebly.com", "wordpress.com", "constantcontact.com",
 }
 WEB_VENDOR_RE = re.compile(r"\b(website|site|web design|designed|developed|built|powered|hosted|maintained)"
                            r"\s+(by|with)\b|\bweb ?(design|development|developer|master)\b", re.I)
@@ -110,7 +114,11 @@ SCORE_GOOD_ROLE = 4
 SCORE_AVOID_ROLE = -5
 SCORE_DECISION_MAKER = 1  # no role match, but a director/manager is a better guess than other staff
 DECISION_MAKER_WORDS = ["director", "manager", "coordinator", "head", "principal"]
-MATCH_RANK = {"best": 2, "good": 1, "": 0}
+MATCH_RANK = {"best": 2, "good": 1, "": 0, "avoid": -1}
+# "Building: Windmill Springs Elementary" in a staff entry: where that person works.
+PLACE_TYPE_RE = re.compile(r"\b(school|elementary|middle|high|academy|library|branch|center|centre|campus|"
+                           r"church|hall|home|living|village|manor|residence|community|college)\b", re.I)
+WORKPLACE_FIELD_RE = re.compile(r"\b(?:building|location|school|campus|site|branch|assigned to|works at)s?\s*:\s*([^\n:]{3,80})", re.I)
 
 
 def _registrable(host):
@@ -386,6 +394,27 @@ def venue_words(name):
     return words[:3]
 
 
+def owns_domain(name, site):
+    """Is this the venue's own domain? Most of its name's words make up the domain
+    (scottsjamaicanbakery.com, hamdenlibrary.org), unlike santaclaraca.gov for Santa Clara Senior Center."""
+    label = re.sub(r"[^a-z0-9]", "", (site or "").split(".")[0].lower())
+    words = [w.replace("'", "") for w in re.findall(r"[a-z0-9']+", (name or "").lower())
+             if len(w) > 2 and w not in ("the", "and", "for")]
+    return bool(words) and sum(1 for w in words if w in label) / len(words) > 0.5
+
+
+def distinctive_words(name, site):
+    """Venue words that single it out on this site. On santaclaraca.gov, "Santa Clara" is on every
+    page, so "Santa Clara Senior Center" is recognized by "senior center" instead."""
+    label = re.sub(r"[^a-z0-9]", "", (site or "").split(".")[0].lower())
+    words = [w for w in venue_words(name) if w not in label]
+    if words:
+        return words
+    plain = [w for w in re.findall(r"[a-z0-9']+", (name or "").lower())
+             if len(w) > 2 and w not in ("the", "and", "for") and w not in label]
+    return plain[:3] or venue_words(name)
+
+
 def _mentions_venue(text, words):
     if not words:
         return True
@@ -592,6 +621,16 @@ def _describe(email, context, roles, site, banned):
             match = tier
             break
     avoid = _find_phrase(flat, AVOID_ROLES) or (_local_part_matches(local, AVOID_ROLES) and "avoid")
+    general = local in PREFERRED_PREFIXES or local.split(".")[0] in PREFERRED_PREFIXES
+    # Set aside only when the words just before the address describe it ("Title IX Coordinator
+    # ... Stephanie Monroe, smonroe@"), not when footer links follow it ("Accessibility Statement").
+    at = flat.lower().find(email)
+    lead_in = flat[max(0, at - 200):at] if at >= 0 else flat
+    describes = _find_phrase(lead_in, AVOID_ROLES) if at >= 0 else avoid
+    if (_local_part_matches(local, AVOID_ROLES) or (describes and not general)) and not match:
+        # Kept as an alternative, never picked as the venue's email on its own. A general inbox
+        # (info@) is still the venue's even if "accessibility" or "complaints" appears nearby.
+        match = "avoid"
 
     score = 0
     if site and _registrable(domain) == site:
@@ -632,9 +671,31 @@ def _describe(email, context, roles, site, banned):
     return {"email": email, "name": name, "role": role, "match": match, "score": score}
 
 
-def page_contacts(html, category=None, site="", require_words=None):
+def _in_footer(el):
+    for parent in [el, *el.parents]:
+        if getattr(parent, "name", None) == "footer" or (getattr(parent, "attrs", None) and (
+                parent.get("role") == "contentinfo"
+                or "footer" in " ".join([parent.get("id") or "", *(parent.get("class") or [])]).lower())):
+            return True
+    return False
+
+
+def works_elsewhere(context, own_words):
+    """A staff entry that says the person works at another building ("Building: Dahl Elementary")."""
+    if not own_words:
+        return False
+    # Only fields that name a place ("Building: Dahl Elementary School"), not a city ("Location:
+    # Hartford") or a phone line ("School: 408-363-5600").
+    places = [f for f in WORKPLACE_FIELD_RE.findall(context) if PLACE_TYPE_RE.search(f)]
+    return bool(places) and not _mentions_venue(places[-1], own_words)
+
+
+def page_contacts(html, category=None, site="", require_words=None, own_words=None, footer_outside=False):
     """Every address on one page, each with name/role/match/score.
-    With require_words (a district-wide directory), only people listed with this venue's name count."""
+    With require_words (a district-wide directory), only people listed with this venue's name count.
+    own_words (the venue's name words) drops entries that name another building as the person's
+    workplace; footer_outside treats the page footer like another site (a district's footer on
+    each school's pages), so footer addresses count only if they name this venue."""
     page = _Page(html)
     roles = roles_for(category)
     banned = _not_name_words()
@@ -642,6 +703,12 @@ def page_contacts(html, category=None, site="", require_words=None):
     for email, el in page.locations():
         context = page.context(email, el)
         if require_words is not None and not _mentions_venue(context, require_words):
+            continue
+        if works_elsewhere(context, own_words or require_words):
+            vendors.add(email)
+            continue
+        if footer_outside and own_words and _in_footer(el) and not _mentions_venue(context, own_words):
+            vendors.add(email)
             continue
         if site and _registrable(email.split("@")[1]) != site and WEB_VENDOR_RE.search(context):
             vendors.add(email)  # "Website by Studio SG · feedback@studiosg.com": the web designer, not the venue
@@ -923,8 +990,16 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     people = []
     words = venue_words(venue_name)
     start_path = urlparse(url).path.rstrip("/")
-    if start_path.lower().endswith((".htm", ".html", ".php", ".asp", ".aspx")) and "/" not in start_path.strip("/"):
+    # page.cfm?p=3564 on a town's site: the venue's section is that one page, not every page.cfm.
+    start_query = urlparse(url).query if re.search(r"\.\w{2,5}$", start_path) else ""
+    if start_path.lower().endswith((".htm", ".html", ".php", ".asp", ".aspx")) and "/" not in start_path.strip("/") \
+            and not start_query:
         start_path = ""  # e.g. /hartford.htm: a page at the site's top level, not a section
+
+    def inside(parsed_page):
+        if start_query:
+            return parsed_page.path.rstrip("/") == start_path and parsed_page.query == start_query
+        return parsed_page.path.startswith(start_path)
 
     def merge(contacts):
         for c in contacts:
@@ -938,13 +1013,17 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
         # A venue that lives inside a bigger site (a school's pages on its district's site, a library
         # on a college site): pages outside its own section only count for people listed with its name.
         parsed_page = urlparse(page_url)
-        outside = (bool(start_path) and not parsed_page.path.startswith(start_path)) or (
+        outside = (bool(start_path) and not inside(parsed_page)) or (
             _bare_host(parsed_page.netloc) != state["host"])  # e.g. the town's site next to the school's
-        contacts = page_contacts(html, category, site, require_words=words if outside and words else None)
+        require = state["require"]
+        contacts = page_contacts(html, category, site, require_words=require if outside and require else None,
+                                 own_words=words or None,
+                                 footer_outside=bool(start_path) and (category == "school" or bool(DISTRICT_HOST_RE.search(state["host"]))))
         merge(contacts)
-        if outside and words and not DISTRICT_HOST_RE.search(parsed_page.netloc):
-            # The organization's general mailbox (a library system's "contactus@"), in case
-            # nothing turns up for this branch. Not for school districts: that isn't the school.
+        if outside and words and (category == "library" or state["own_domain"]) and not DISTRICT_HOST_RE.search(parsed_page.netloc):
+            # The library system's general mailbox ("contactus@"), or a business's own (a branch page on
+            # scottsjamaicanbakery.com), in case nothing turns up for this branch. Not a town's,
+            # district's or other company's inbox: that isn't the venue's.
             fallback.extend(c for c in page_contacts(html, category, site)
                             if c["email"].split("@")[0] in PREFERRED_PREFIXES and _registrable(c["email"].split("@")[1]) == site)
         if not outside:
@@ -962,8 +1041,12 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     for attempt in _homepage_variants(url):
         page = fetcher.get(attempt)
         if page is not None:
-            if attempt != url and urlparse(attempt).path.rstrip("/") != start_path:
-                start_path = ""  # the venue's own page is gone; the site's homepage stands in for it
+            # If the venue's own page is gone, the site's homepage is usually the bigger organization's
+            # (a town, district or chain): it stays "outside", so only contacts naming the venue count.
+            # Unless the domain is the venue's own name (scottsjamaicanbakery.com).
+            if attempt != url and urlparse(attempt).path.rstrip("/") != start_path and owns_domain(
+                    venue_name, _registrable(urlparse(attempt).netloc)):
+                start_path, start_query = "", ""
             break
     rendered_home = False
     if page is None and renderer is not None:
@@ -974,12 +1057,14 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
     site = _registrable(urlparse(final_url).netloc)
     name_words = words or [w for w in re.findall(r"[a-z]+", (venue_name or "").lower())
                            if len(w) > 2 and w not in ("the", "and", "for")]
-    if site != _registrable(urlparse(url).netloc) and name_words and not _mentions_venue(
+    if _bare_host(urlparse(final_url).netloc) != _bare_host(urlparse(url).netloc) and name_words and not _mentions_venue(
             BeautifulSoup(html, "html.parser").get_text(" "), name_words):
-        # The address now leads somewhere else entirely (a lapsed domain bought by a shop, say):
-        # nothing there is about this venue.
-        return empty
+        # The address now leads somewhere else: a lapsed domain bought by a shop, or a closed school
+        # whose address now opens another school's site. Nothing there is about this venue.
+        return {**empty, "moved_to": _bare_host(urlparse(final_url).netloc)}
     state["host"] = _bare_host(urlparse(final_url).netloc)
+    state["require"] = distinctive_words(venue_name, site) if words else []
+    state["own_domain"] = owns_domain(venue_name, site)
     home_count = read(html, final_url, site)
 
     links = contact_links(html, final_url, category)
@@ -1006,7 +1091,7 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
             data = get_pdf(link)
             if data:
                 try:
-                    merge(page_contacts(_text_as_html(pdf_text(data)), category, site))
+                    merge(page_contacts(_text_as_html(pdf_text(data)), category, site, own_words=words or None))
                 except Exception:  # unreadable PDF
                     logging.getLogger(__name__).info("Couldn't read PDF %s", link, exc_info=True)
 
@@ -1099,8 +1184,23 @@ def _who(c):
 
 
 def normalize_candidates(candidates):
-    return [{"email": c["email"], "name": c.get("name", ""), "role": c.get("role", ""),
-             "match": c.get("match", "")} for c in candidates]
+    out = []
+    for c in candidates:
+        item = {"email": c["email"], "name": c.get("name", ""), "role": c.get("role", ""), "match": c.get("match", "")}
+        if c.get("elsewhere"):
+            item["elsewhere"] = c["elsewhere"]
+        out.append(item)
+    return out
+
+
+def usable(contact):
+    """Can this address be the venue's main email? Not legal-notice/HR-type contacts, and not
+    addresses that turned up on other venues' sites too (see flag_shared_contacts)."""
+    return contact.get("match") != "avoid" and not contact.get("elsewhere")
+
+
+def best_usable(candidates):
+    return next((c for c in candidates if usable(c)), None)
 
 
 def lookup(website, category=None, user_agent=None, render=False, venue_name=None):
@@ -1115,7 +1215,7 @@ def lookup(website, category=None, user_agent=None, render=False, venue_name=Non
     try:
         result = find_site(website, category=category, fetcher=fetcher, renderer=renderer, venue_name=venue_name)
         return {"contacts": normalize_candidates(result["contacts"]), "contact_form": result["contact_form"],
-                "phone": result.get("phone"), "people": result.get("people") or []}
+                "phone": result.get("phone"), "people": result.get("people") or [], "moved_to": result.get("moved_to")}
     except Exception:  # never let one bad site break a batch
         logging.getLogger(__name__).exception("Email lookup failed for %s", website)
         return {"contacts": [], "contact_form": None, "phone": None, "people": []}
@@ -1153,7 +1253,10 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
     if result.get("phone"):
         execute("UPDATE leads SET phone = ? WHERE id = ? AND COALESCE(phone, '') = ''", (result["phone"], lead_id))
     save_people(lead_id, result.get("people"))
-    return apply_candidates(lead_id, normalize_candidates(result["contacts"]), user_id=user_id)
+    emails = apply_candidates(lead_id, normalize_candidates(result["contacts"]), user_id=user_id,
+                              moved_to=result.get("moved_to"))
+    flag_shared_contacts(user_id=user_id)
+    return emails
 
 
 def save_people(lead_id, people):
@@ -1169,19 +1272,54 @@ def stored_people(row):
         return []
 
 
-def apply_candidates(lead_id, candidates, user_id=None):
-    """Save contacts found on a lead's website: fill in or upgrade its email, keep the rest as alternatives."""
+def _drop_contact(lead, removed, user_id, why):
+    """Take an automatically found email off a venue (it was wrong for this venue)."""
+    updates = {"email": None, "email_status": "not_found", "updated_at": now_iso()}
+    if removed.get("name") and lead["contact_name"] == removed["name"]:
+        updates.update(contact_name=None, contact_role=None)
+    sets = ", ".join(f"{k} = ?" for k in updates)
+    execute(f"UPDATE leads SET {sets} WHERE id = ?", (*updates.values(), lead["id"]))
+    activity.log(lead["id"], "email_removed", f"Removed {_who(removed)}: {why}", user_id=user_id)
+
+
+def apply_candidates(lead_id, candidates, user_id=None, moved_to=None):
+    """Save contacts found on a lead's website: fill in or upgrade its email, keep the rest as alternatives.
+
+    Only a usable() contact becomes the main email: legal-notice/HR-type addresses and ones that
+    also turned up for other venues stay listed as alternatives the user can pick by hand."""
     lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
     if lead is None:
         return None
     emails = [c["email"] for c in candidates]
-    if not candidates:
-        if not lead["email"]:
-            execute("UPDATE leads SET email_status = 'not_found' WHERE id = ?", (lead_id,))
-            activity.log(lead_id, "email_not_found", "No email on their website — may need a contact form or phone call", user_id=user_id)
-        return []
+    if moved_to:
+        activity.log(lead_id, "website_moved",
+                     f"Their website now opens {moved_to}, which isn't about this venue: it may have closed or merged. "
+                     "Check before reaching out.", user_id=user_id)
+    auto_found = lead["email"] and lead["email_status"] == "found"
+    if moved_to and auto_found and not _already_emailed(lead_id):
+        earlier = next((c for c in stored_candidates(lead) if c["email"] == lead["email"]), None)
+        if earlier is not None:   # it came from the website (not the map), which is now another venue's
+            _drop_contact(lead, earlier, user_id, f"their website now opens {moved_to}, so it came from another venue's site")
+            lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
+            auto_found = False
+    best = best_usable(candidates)
+    current = next((c for c in candidates if c["email"] == lead["email"]), None)
+    current_bad = bool(auto_found and current is not None and not usable(current) and not _already_emailed(lead_id))
 
-    best = candidates[0]
+    if best is None:
+        if candidates:
+            execute("UPDATE leads SET email_candidates = ? WHERE id = ?", (json.dumps(candidates), lead_id))
+        if current_bad:
+            _drop_contact(lead, current, user_id, "it isn't a contact for this venue (see the other addresses found)")
+        elif not lead["email"]:
+            execute("UPDATE leads SET email_status = 'not_found' WHERE id = ?", (lead_id,))
+            if candidates:
+                activity.log(lead_id, "email_not_found", f"Only found addresses that aren't for bookings (e.g. {candidates[0]['email']}); "
+                             "kept as alternatives — may need a contact form or phone call", user_id=user_id)
+            else:
+                activity.log(lead_id, "email_not_found", "No email on their website — may need a contact form or phone call", user_id=user_id)
+        return emails
+
     updates = {"email_candidates": json.dumps(candidates)}
     replacing = False
     if not lead["email"]:
@@ -1189,16 +1327,20 @@ def apply_candidates(lead_id, candidates, user_id=None):
     elif lead["email_status"] == "found" and best["email"] != lead["email"]:
         # An earlier lookup (or the map) gave e.g. a general inbox; if a better-matched person turned up
         # and nobody has emailed this lead yet, switch. Typed-in or confirmed emails are never changed.
-        current = next((c for c in candidates if c["email"] == lead["email"]), {"match": ""})
-        if MATCH_RANK[best["match"]] > MATCH_RANK[current["match"]] and not _already_emailed(lead_id):
+        rank = MATCH_RANK[(current or {"match": ""})["match"]]
+        if current_bad or (MATCH_RANK[best["match"]] > rank and not _already_emailed(lead_id)):
             updates.update(email=best["email"])
             replacing = True
 
     if updates.get("email") == best["email"]:
         previous = next((c for c in stored_candidates(lead) if c["email"] == lead["email"]), None)
-        auto_contact = not lead["contact_name"] or (previous and previous.get("name") == lead["contact_name"])
+        auto_contact = not lead["contact_name"] or (previous and previous.get("name") == lead["contact_name"]) or (
+            current is not None and current.get("name") == lead["contact_name"])
         if best["name"] and auto_contact:
             updates["contact_name"] = best["name"]
+            updates["contact_role"] = best["role"] or None
+        elif auto_contact and replacing:
+            updates["contact_name"] = None
             updates["contact_role"] = best["role"] or None
         elif best["role"] and not lead["contact_role"]:
             updates["contact_role"] = best["role"]
@@ -1218,6 +1360,128 @@ def apply_candidates(lead_id, candidates, user_id=None):
     else:
         activity.log(lead_id, "email_found", f"Looked again: best match on their website is {_who(best)}{extra}", user_id=user_id)
     return emails
+
+
+# --- Addresses that turn up for several venues -------------------------------------------
+
+def _site_key(website):
+    url = _normalize_url(website or "")
+    if not url:
+        return None
+    parsed = urlparse(url)
+    return _bare_host(parsed.netloc), parsed.path.rstrip("/").lower()
+
+
+def _same_site(a, b):
+    """Same website, or one venue's pages inside the other's (a school library's page on the school's site)."""
+    if a is None or b is None or a[0] != b[0]:
+        return False
+    pa, pb = a[1], b[1]
+    return not pa or not pb or pa == pb or pa.startswith(pb + "/") or pb.startswith(pa + "/")
+
+
+def _general_mailbox(email):
+    local = email.split("@")[0]
+    return local in PREFERRED_PREFIXES or local.split(".")[0] in PREFERRED_PREFIXES
+
+
+def _names_venue(contact, words):
+    """The contact's title, name or mailbox names this venue ("El Camino and El Primero Principal", galarza@)."""
+    if not words:
+        return False
+    local = re.sub(r"[^a-z0-9]", "", contact["email"].split("@")[0].lower())
+    text = " ".join([contact.get("role") or "", contact.get("name") or ""]).lower()
+    return any(len(w) >= 4 and (re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", text) or w in local) for w in words)
+
+
+def _describe_others(names):
+    names = sorted(set(names))
+    shown = ", ".join(names[:3])
+    return shown + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def shared_flags(rows):
+    """rows: [{"key", "venue", "name", "website", "candidates", "email"}]. A personal address found for
+    venues on different websites is a district's or company's, not any one venue's — unless its title
+    or mailbox names the venue. Returns {key: {email: "names of the other venues"}}.
+    General inboxes (info@, office@) shared by campuses of one organization are fine."""
+    by_email = {}
+    for r in rows:
+        for email in {c["email"] for c in r["candidates"]} | ({r["email"]} if r.get("email") else set()):
+            by_email.setdefault(email.lower(), []).append(r)
+    flags = {}
+    for email, owners in by_email.items():
+        if len({o["venue"] for o in owners}) < 2 or _general_mailbox(email):
+            continue
+        for r in owners:
+            others = [o["name"] for o in owners
+                      if o["venue"] != r["venue"] and not _same_site(_site_key(o["website"]), _site_key(r["website"]))]
+            if not others:
+                continue
+            contact = next((c for c in r["candidates"] if c["email"].lower() == email), {"email": email})
+            if _names_venue(contact, venue_words(r["name"])):
+                continue
+            flags.setdefault(r["key"], {})[email] = _describe_others(others)
+    return flags
+
+
+def _with_flags(candidates, flags):
+    out = []
+    for c in candidates:
+        c = {k: v for k, v in c.items() if k != "elsewhere"}
+        if c["email"].lower() in flags:
+            c["elsewhere"] = flags[c["email"].lower()]
+        out.append(c)
+    # Usable addresses first, keeping the finder's order otherwise.
+    return sorted(out, key=lambda c: not usable(c))
+
+
+def flag_shared_contacts(search_id=None, user_id=None):
+    """Mark addresses that turned up for several venues, and take them off as a venue's main email
+    when they were found automatically (typed-in or already-emailed addresses are left alone).
+    With search_id, that search's results are marked too (for its results page)."""
+    leads = query("SELECT id, name, website, email, email_status, email_candidates, contact_name FROM leads")
+    rows = [{"key": ("lead", l["id"]), "venue": l["id"], "name": l["name"], "website": l["website"],
+             "email": l["email"], "candidates": stored_candidates(l)} for l in leads]
+    results = []
+    if search_id is not None:
+        results = query("SELECT id, name, website, email, lead_id, email_candidates FROM search_results WHERE search_id = ?",
+                        (search_id,))
+        rows += [{"key": ("result", r["id"]), "venue": r["lead_id"] or f"r{r['id']}", "name": r["name"],
+                  "website": r["website"], "email": None, "candidates": json.loads(r["email_candidates"] or "[]")}
+                 for r in results]
+    flags = shared_flags(rows)
+    for r in results:
+        old = json.loads(r["email_candidates"] or "[]")
+        new = _with_flags(old, flags.get(("result", r["id"]), {}))
+        if new != old:
+            execute("UPDATE search_results SET email_candidates = ? WHERE id = ?", (json.dumps(new), r["id"]))
+    changed = 0
+    for lead in leads:
+        old = stored_candidates(lead)
+        mine = flags.get(("lead", lead["id"]), {})
+        new = _with_flags(old, mine)
+        if new != old:
+            execute("UPDATE leads SET email_candidates = ? WHERE id = ?", (json.dumps(new), lead["id"]))
+        email = (lead["email"] or "").lower()
+        if (email in mine and lead["email_status"] == "found" and not _already_emailed(lead["id"])):
+            removed = next((c for c in new if c["email"].lower() == email), {"email": lead["email"], "name": "", "role": ""})
+            replacement = best_usable(new)
+            if replacement:
+                auto_contact = not lead["contact_name"] or lead["contact_name"] == removed.get("name")
+                name = (replacement["name"] or None) if auto_contact else lead["contact_name"]
+                role_sql = ", contact_role = ?" if auto_contact else ""
+                params = [replacement["email"], name] + ([replacement["role"] or None] if auto_contact else [])
+                execute(f"UPDATE leads SET email = ?, contact_name = ?{role_sql}, updated_at = ? WHERE id = ?",
+                        (*params, now_iso(), lead["id"]))
+                activity.log(lead["id"], "email_removed", f"Switched from {_who(removed)} to {_who(replacement)}: "
+                             f"{lead['email']} also turned up for {mine[email]}, so it isn't this venue's own contact",
+                             user_id=user_id)
+            else:
+                _drop_contact(lead, removed, user_id, f"the same address also turned up for {mine[email]}, "
+                                                      "so it isn't this venue's own contact")
+            changed += 1
+    return changed
 
 
 def enrich_many(lead_ids, user_id=None):

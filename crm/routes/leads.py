@@ -242,6 +242,8 @@ def detail(lead_id):
         campaigns=campaigns, templates=templates, users=active_users(), last_message=last,
         reply_subject=reply_subject, merge_fields=MERGE_FIELDS,
         candidates=stored_candidates(lead),
+        same_email=query("SELECT id, name FROM leads WHERE lower(email) = lower(?) AND id != ? ORDER BY name",
+                         (lead["email"], lead_id)) if lead["email"] else [],
         lead_tour_list=tours_by_lead([lead_id]).get(lead_id, []), tours=all_tours(),
         gigs=lead_gigs(lead_id), today=local_today(), call_outcomes=_call_outcomes(),
     )

@@ -215,9 +215,11 @@ def test_finder_does_not_invent_names(app):
 
 
 def test_enrich_upgrades_auto_found_inbox_but_not_typed_emails(admin, app, monkeypatch):
-    contacts = [{"email": "mlopez@oakhigh.org", "name": "Maria Lopez", "role": "Choir Director", "match": "best"},
-                {"email": "info@oakhigh.org", "name": "", "role": "", "match": ""}]
-    monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": contacts, "contact_form": None})
+    def contacts(website):
+        domain = website.split("/")[-1]
+        return [{"email": f"mlopez@{domain}", "name": "Maria Lopez", "role": "Choir Director", "match": "best"},
+                {"email": f"info@{domain}", "name": "", "role": "", "match": ""}]
+    monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": contacts(website), "contact_form": None})
     auto = make_lead(admin, name="Oak High", category="school", email="", contact_name="", website="oakhigh.org")
     typed = make_lead(admin, name="Elm Middle", category="school", email="frontdesk@elm.org", contact_name="",
                       website="elm.org")
@@ -232,10 +234,10 @@ def test_enrich_upgrades_auto_found_inbox_but_not_typed_emails(admin, app, monke
     assert t["email"] == "frontdesk@elm.org"  # typed in by a person: never replaced
     page = admin.get(f"/leads/{typed}").data.decode()
     assert "Maria Lopez, Choir Director" in page and "Good match" in page
-    admin.post(f"/leads/{typed}/use-email", data={"email": "mlopez@oakhigh.org"})
+    admin.post(f"/leads/{typed}/use-email", data={"email": "mlopez@elm.org"})
     with app.app_context():
         t = query("SELECT * FROM leads WHERE id = ?", (typed,), one=True)
-    assert (t["email"], t["contact_name"]) == ("mlopez@oakhigh.org", "Maria Lopez")
+    assert (t["email"], t["contact_name"]) == ("mlopez@elm.org", "Maria Lopez")
 
 
 def test_first_name_handles_titles(admin, app):
