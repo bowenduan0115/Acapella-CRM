@@ -56,7 +56,7 @@ RULES = [
      "names": [r"home instead", r"visiting angels", r"visiting nurse", r"home ?care", r"home health", r"in-?home",
                r"caregivers?", r"comfort keepers", r"right at home", r"brightstar", r"senior helpers", r"griswold",
                r"home helpers", r"companion care", r"homewatch", r"amada", r"placement", r"a place for mom",
-               r"senior care authority", r"staffing", r"pharmacy", r"medical supply", r"hospice"],
+               r"senior care authority", r"staffing", r"pharmacy", r"medical supply", r"hospice", r"homemakers?", r"elderly services"],
      "tags": [("social_facility", "~", "^(outreach|food_bank|soup_kitchen|healthcare)$"),
               ("healthcare", "~", "^(home_care|hospice)$"), ("office", "*", "*")]},
 

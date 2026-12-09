@@ -157,3 +157,23 @@ def test_forward_to_merge_field(admin, app):
         lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
         assert render("{{forward_to}}", merge_context(lead)) == \
             "Could you pass this along to Chrissy Whalen, your vocal music teacher?"
+
+
+def test_web_designer_addresses_in_the_footer_are_ignored():
+    html = ('<p>Main office: <a href="mailto:office@hsc.org">office@hsc.org</a></p>'
+            '<footer>Website by Studio SG · <a href="mailto:feedback@studiosg.com">feedback@studiosg.com</a></footer>')
+    assert [c["email"] for c in enrich.page_contacts(html, "school", "hsc.org")] == ["office@hsc.org"]
+
+
+class RedirectingFetcher(PagesFetcher):
+    def get(self, url):
+        self.fetched.append(url)
+        if url.rstrip("/") == "https://oldschool.org":
+            return ('<p>Shop the sale! feedback@shop.com</p>', "https://www.shop.com/")
+        return super().get(url)
+
+
+def test_a_lapsed_domain_that_now_redirects_elsewhere_is_ignored():
+    fetcher = RedirectingFetcher({})
+    found = enrich.find_site("oldschool.org", "school", fetcher=fetcher, venue_name="High School in the Community")
+    assert found["contacts"] == [] and found["phone"] is None

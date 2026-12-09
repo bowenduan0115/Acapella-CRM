@@ -6,7 +6,10 @@
 {% macro email_badge(lead) -%}
   {%- if lead.opted_out -%}<span class="badge red">Opted out</span>
   {%- elif lead.email_status == 'bounced' -%}<span class="badge red">Bounced</span>
-  {%- elif not lead.email -%}<span class="badge {{ 'amber' if lead.email_status == 'not_found' else 'gray' }}">{{ 'Not found' if lead.email_status == 'not_found' else 'No email' }}</span>
+  {%- elif not lead.email -%}
+    {%- if lead.email_status == 'not_found' -%}<span class="badge amber" title="Their website was checked; no email on it">Not on website</span>
+    {%- elif not lead.website -%}<span class="badge gray" title="The map has no website for them">No website</span>
+    {%- else -%}<span class="badge gray">No email yet</span>{%- endif -%}
   {%- endif -%}
 {%- endmacro %}
 

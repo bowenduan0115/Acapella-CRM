@@ -47,6 +47,8 @@ IGNORED_DOMAINS = {
     "ingest.sentry.io", "wix.com", "shopify.com", "mailchimp.com", "latofonts.com", "typemade.mx",
     "indiantypefoundry.com", "lab6.com", "fontawesome.com", "googlegroups.com",
 }
+WEB_VENDOR_RE = re.compile(r"\b(website|site|web design|designed|developed|built|powered|hosted|maintained)"
+                           r"\s+(by|with)\b|\bweb ?(design|development|developer|master)\b", re.I)
 HASH_LOCAL_RE = re.compile(r"[0-9a-f]{16,}")
 PLACEHOLDER_LOCALS = {"user", "username", "your-email", "youremail", "your.email", "yourname", "your.name",
                       "firstname.lastname", "first.last", "john.doe", "jane.doe", "johndoe", "janedoe", "xxx"}
@@ -636,10 +638,13 @@ def page_contacts(html, category=None, site="", require_words=None):
     page = _Page(html)
     roles = roles_for(category)
     banned = _not_name_words()
-    found = {}
+    found, vendors = {}, set()
     for email, el in page.locations():
         context = page.context(email, el)
         if require_words is not None and not _mentions_venue(context, require_words):
+            continue
+        if site and _registrable(email.split("@")[1]) != site and WEB_VENDOR_RE.search(context):
+            vendors.add(email)  # "Website by Studio SG · feedback@studiosg.com": the web designer, not the venue
             continue
         info = _describe(email, context, roles, site, banned)
         if email not in found or info["score"] > found[email]["score"] or (
@@ -648,7 +653,8 @@ def page_contacts(html, category=None, site="", require_words=None):
     if require_words is not None:
         return list(found.values())
     # Addresses we couldn't place (e.g. only inside a script) still count, without context.
-    return [found.get(e) or _describe(e, "", roles, site, banned) for e in page.emails]
+    return [found.get(e) or _describe(e, "", roles, site, banned) for e in page.emails
+            if e in found or e not in vendors]
 
 
 def extract_emails(html):
@@ -966,6 +972,13 @@ def find_site(website, category=None, fetcher=None, renderer=None, venue_name=No
         return empty
     html, final_url = page
     site = _registrable(urlparse(final_url).netloc)
+    name_words = words or [w for w in re.findall(r"[a-z]+", (venue_name or "").lower())
+                           if len(w) > 2 and w not in ("the", "and", "for")]
+    if site != _registrable(urlparse(url).netloc) and name_words and not _mentions_venue(
+            BeautifulSoup(html, "html.parser").get_text(" "), name_words):
+        # The address now leads somewhere else entirely (a lapsed domain bought by a shop, say):
+        # nothing there is about this venue.
+        return empty
     state["host"] = _bare_host(urlparse(final_url).netloc)
     home_count = read(html, final_url, site)
 
