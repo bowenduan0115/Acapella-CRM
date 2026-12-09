@@ -67,6 +67,45 @@ def test_search_wider_adds_new_venues_but_not_removed_ones(admin, app, monkeypat
     assert "Sunrise Senior Living" in _venues(app, tour_id)
 
 
+def test_adding_venue_types_to_a_stop_searches_for_them(admin, app, monkeypatch):
+    _fake_map(monkeypatch, NEAR)
+    tour_id = make_tour(admin)
+    _add_stop(admin, tour_id, categories=["library"])
+    assert _venues(app, tour_id) == ["Main Library"]
+    with app.app_context():
+        stop_id = scalar("SELECT id FROM tour_stops")
+    resp = admin.post(f"/tours/{tour_id}/stops/{stop_id}/edit", data={
+        "place": "New Haven, CT", "categories": ["library", "senior_living"], "venues": "all"}, follow_redirects=True)
+    assert "Searching 5 miles around New Haven, CT for Retirement &amp; senior living" in resp.data.decode()
+    assert _venues(app, tour_id) == ["Main Library", "Sunrise Senior Living"]
+    with app.app_context():
+        # Only the new type was searched, at the same radius.
+        latest = query("SELECT categories, radius_miles FROM searches ORDER BY id DESC LIMIT 1", one=True)
+        assert (latest["categories"], latest["radius_miles"]) == ('["senior_living"]', 5)
+        assert scalar("SELECT COUNT(*) FROM searches") == 2
+    # Saving without new types doesn't search again.
+    admin.post(f"/tours/{tour_id}/stops/{stop_id}/edit", data={
+        "place": "New Haven, CT", "categories": ["senior_living", "library"], "venues": "all", "notes": "Hi"})
+    with app.app_context():
+        assert scalar("SELECT COUNT(*) FROM searches") == 2
+
+
+def test_search_again_keeps_the_radius(admin, app, monkeypatch):
+    _fake_map(monkeypatch, NEAR)
+    tour_id = make_tour(admin)
+    _add_stop(admin, tour_id)
+    with app.app_context():
+        stop_id = scalar("SELECT id FROM tour_stops")
+    assert "Search again" in admin.get(f"/tours/{tour_id}").data.decode()
+    _fake_map(monkeypatch, WIDE)   # the map has a new place since
+    admin.post(f"/tours/{tour_id}/stops/{stop_id}/again")
+    assert _venues(app, tour_id) == ["Elm Assisted Living", "Main Library", "Sunrise Senior Living"]
+    with app.app_context():
+        assert scalar("SELECT radius_miles FROM tour_stops WHERE id = ?", (stop_id,)) == 5
+        assert scalar("SELECT radius_miles FROM searches ORDER BY id DESC LIMIT 1") == 5
+        assert scalar("SELECT COUNT(*) FROM leads") == 3
+
+
 def test_reach_out_sorts_venues_by_next_step(admin, app, monkeypatch):
     _fake_map(monkeypatch, WIDE)
     monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": [], "contact_form": None, "phone": None})

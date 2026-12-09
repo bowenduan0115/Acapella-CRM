@@ -320,10 +320,32 @@ def edit_stop(tour_id, stop_id):
             execute("UPDATE tour_stops SET place = ?, start_date = ?, end_date = ?, categories = ?, notes = ?, high_end = ? "
                     "WHERE id = ?", (f["place"], f["start_date"], f["end_date"], json.dumps(f["categories"]), f["notes"],
                                      1 if f["high_end"] else 0, stop_id))
-            flash("Stop saved.", "success")
+            # New kinds of venues: search for just those, at the stop's current radius.
+            before = set(json.loads(stop["categories"] or "[]"))
+            added = [c for c in f["categories"] if c not in before]
+            if added:
+                search_stop(get_stop(stop_id), g.user["id"], categories=added)
+                kinds = ", ".join(SEARCHABLE_CATEGORIES[c] for c in added)
+                flash(f"Stop saved. Searching {stop['radius_miles']:g} miles around {f['place']} for {kinds}; "
+                      "they join the tour as they're found.", "success")
+            else:
+                flash("Stop saved.", "success")
             return redirect(url_for("tours.detail", tour_id=tour_id))
     return render_template("tours/stop_form.html", tour=tour, stop=stop, categories=SEARCHABLE_CATEGORIES,
                            chosen=json.loads(stop["categories"]))
+
+
+@bp.route("/<int:tour_id>/stops/<int:stop_id>/again", methods=["POST"])
+@login_required
+def search_again(tour_id, stop_id):
+    """Search a stop again at the same radius (picks up venues the map has added, or that now
+    qualify); new venues join the tour, ones already on it or taken off it are left alone."""
+    _get(tour_id)
+    stop = _get_stop(tour_id, stop_id)
+    search_stop(stop, g.user["id"])
+    flash(f"Searching {stop['radius_miles']:g} miles around {stop['place']} again. New venues will join the tour.",
+          "success")
+    return redirect(url_for("tours.detail", tour_id=tour_id))
 
 
 @bp.route("/<int:tour_id>/stops/<int:stop_id>/wider", methods=["POST"])

@@ -14,7 +14,7 @@
     <div class="checks">{% for key, label in categories.items() %}<label><input type="checkbox" name="categories" value="{{ key }}" {{ 'checked' if key in chosen }}> {{ label }}</label>{% endfor %}</div></div>
   <div class="field"><label>Which venues</label>
     <div class="checks">
-      <label><input type="radio" name="venues" value="high" {{ '' if not stop.high_end else 'checked' }}> 💎 <strong>High-end only</strong> <span class="small muted">(default) private schools, upscale senior living, fine dining… likely to have a budget</span></label>
+      <label><input type="radio" name="venues" value="high" {{ '' if not stop.high_end else 'checked' }}> 💎 <strong>High-end only</strong> <span class="small muted">(default) private schools, upscale senior living, libraries, churches, fine dining… likely to have a budget</span></label>
       <label><input type="radio" name="venues" value="all" {{ 'checked' if not stop.high_end }}> All venues <span class="small muted">(every school, library, senior home… that isn't skipped)</span></label>
     </div><p class="small muted mb0">Applies to the next “Search wider”.</p></div>
   <div class="field"><label>Notes <span class="muted">(optional)</span></label><textarea name="notes" rows="3" placeholder="Where you're staying, who's driving…">{{ stop.notes or '' }}</textarea></div>

@@ -22,7 +22,7 @@
   </div>
   <div class="field"><label>Which venues</label>
     <div class="checks">
-      <label><input type="radio" name="venues" value="high" {{ '' if False else 'checked' }}> 💎 <strong>High-end only</strong> <span class="small muted">(default) private schools, upscale senior living, fine dining… likely to have a budget</span></label>
+      <label><input type="radio" name="venues" value="high" {{ '' if False else 'checked' }}> 💎 <strong>High-end only</strong> <span class="small muted">(default) private schools, upscale senior living, libraries, churches, fine dining… likely to have a budget</span></label>
       <label><input type="radio" name="venues" value="all" {{ 'checked' if False }}> All venues <span class="small muted">(every school, library, senior home… that isn't skipped)</span></label>
     </div></div>
 {% endmacro %}
@@ -73,6 +73,7 @@
         </select>
         <button class="btn secondary small">⤢ Search wider</button>
       </form>
+      <form class="inline-form" method="post" action="{{ url_for('tours.search_again', tour_id=tour.id, stop_id=s.id) }}" title="Search the same {{ '%g' % s.radius_miles }} miles again; new venues join the tour, ones you removed stay off">{{ csrf_field() }}<button class="btn ghost small">↻ Search again</button></form>
       {% endif %}
       <a class="btn ghost small" href="{{ url_for('tours.edit_stop', tour_id=tour.id, stop_id=s.id) }}">Edit</a>
     </div>

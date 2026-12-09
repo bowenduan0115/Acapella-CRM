@@ -66,6 +66,18 @@ def register_cli(app):
         for job, (status, detail) in run_all_jobs().items():
             click.echo(f"{job}: {status} — {detail}")
 
+    @app.cli.command("rescore-tiers")
+    def rescore_tiers_command():
+        """Re-score high-end / tight-budget labels after editing crm/venue_tiers.py."""
+        from .enrich import rescore_tiers
+        from .sourcing import _add_high_end
+
+        changed = rescore_tiers()
+        # High-end-only tour stops pick up venues that now qualify.
+        for search in query("SELECT id FROM searches WHERE high_end = 1 AND stop_id IS NOT NULL"):
+            _add_high_end(search["id"])
+        click.echo(", ".join(f"{table}: {n} re-labelled" for table, n in changed.items()))
+
     @app.cli.command("create-admin")
     @click.option("--email", prompt=True)
     @click.option("--name", prompt=True)

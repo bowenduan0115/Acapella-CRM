@@ -24,7 +24,7 @@
   </div>
   <div class="field"><label>Which venues</label>
     <div class="checks">
-      <label><input type="radio" name="venues" value="high" {{ '' if request.form.get('venues') == 'all' else 'checked' }}> 💎 <strong>High-end only</strong> <span class="small muted">(default) private schools, upscale senior living, fine dining… likely to have a budget</span></label>
+      <label><input type="radio" name="venues" value="high" {{ '' if request.form.get('venues') == 'all' else 'checked' }}> 💎 <strong>High-end only</strong> <span class="small muted">(default) private schools, upscale senior living, libraries, churches, fine dining… likely to have a budget</span></label>
       <label><input type="radio" name="venues" value="all" {{ 'checked' if request.form.get('venues') == 'all' }}> All venues <span class="small muted">(every school, library, senior home… that isn't skipped)</span></label>
     </div></div>
   <button class="btn">⌖ Search</button>

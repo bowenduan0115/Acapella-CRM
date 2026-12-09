@@ -294,6 +294,13 @@ ALTER TABLE searches ADD COLUMN high_end INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tour_stops ADD COLUMN high_end INTEGER NOT NULL DEFAULT 0;
 """
 
+MIGRATION_8 = """
+ALTER TABLE search_results ADD COLUMN wikidata TEXT;           -- the map's wikidata / operator:wikidata IDs
+ALTER TABLE search_results ADD COLUMN operator_wikidata TEXT;
+ALTER TABLE search_results ADD COLUMN website_source TEXT;     -- 'map' | 'wikidata' | 'library_system' | 'web_search'
+ALTER TABLE leads ADD COLUMN website_source TEXT;
+"""
+
 # Append new migrations here: (version_number, sql). Never edit old ones.
 MIGRATIONS = [
     (1, MIGRATION_1),
@@ -303,6 +310,7 @@ MIGRATIONS = [
     (5, MIGRATION_5),
     (6, MIGRATION_6),
     (7, MIGRATION_7),
+    (8, MIGRATION_8),
 ]
 
 

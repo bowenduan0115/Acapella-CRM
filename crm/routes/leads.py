@@ -289,6 +289,8 @@ def edit(lead_id):
                 changes.append(f"{label}: {value or '(cleared)'}")
     if "email" in updates:
         updates["email_status"] = "confirmed" if updates["email"] else "missing"
+    if "website" in updates:
+        updates["website_source"] = "manual" if updates["website"] else None
     if updates:
         updates["updated_at"] = now_iso()
         sets = ", ".join(f"{k} = ?" for k in updates)
@@ -426,8 +428,10 @@ def stop_enrollment(lead_id, enrollment_id):
 def find_email(lead_id):
     _get_lead(lead_id)
     found = enrich_lead(lead_id, user_id=g.user["id"])
+    lead = query("SELECT website FROM leads WHERE id = ?", (lead_id,), one=True)
     flash(f"Found {len(found)} email address{'es' if len(found) != 1 else ''}." if found
-          else "No email found on their website.", "success" if found else "error")
+          else "No email found on their website." if lead["website"] else "Couldn't find their website.",
+          "success" if found else "error")
     return redirect(url_for("leads.detail", lead_id=lead_id))
 
 

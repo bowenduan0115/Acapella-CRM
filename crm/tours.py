@@ -111,16 +111,17 @@ def create_stop(tour_id, place, start_date, end_date, radius_miles, categories, 
          1 if high_end else 0))
 
 
-def search_stop(stop, user_id, radius_miles=None):
-    """Search around a stop (wider than before, if a radius is given). Runs in the background;
-    every venue it finds joins the tour at this stop. Returns the search id."""
+def search_stop(stop, user_id, radius_miles=None, categories=None):
+    """Search around a stop (wider than before, if a radius is given; only some venue types, if
+    given). Runs in the background; every venue it finds joins the tour at this stop, and venues
+    already on the tour or taken off it are left as they are. Returns the search id."""
     from .jobs import submit
     from .sourcing import create_search, run_search
 
     radius = radius_miles or stop["radius_miles"]
     if radius != stop["radius_miles"]:
         execute("UPDATE tour_stops SET radius_miles = ? WHERE id = ?", (radius, stop["id"]))
-    search_id = create_search(stop["place"], radius, json.loads(stop["categories"] or "[]"), user_id,
+    search_id = create_search(stop["place"], radius, categories or json.loads(stop["categories"] or "[]"), user_id,
                               tour_id=stop["tour_id"], stop_id=stop["id"], high_end=bool(stop["high_end"]))
     submit(run_search, search_id)
     return search_id

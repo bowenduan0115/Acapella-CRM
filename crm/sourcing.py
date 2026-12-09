@@ -241,6 +241,8 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
                 "website": _clean_url(tags.get("website") or tags.get("contact:website") or tags.get("url")),
                 "email": (tags.get("email") or tags.get("contact:email") or "").split(";")[0].strip().lower() or None,
                 "skip_reason": skip_reason(name, category, tags),
+                "wikidata": tags.get("wikidata"),
+                "operator_wikidata": tags.get("operator:wikidata"),
             }
         )
         website = places[-1]["website"]
@@ -298,13 +300,14 @@ def run_search(search_id):
             existing = conn.execute("SELECT id FROM leads WHERE osm_key = ?", (p["osm_key"],)).fetchone()
             conn.execute(
                 "INSERT INTO search_results (search_id, osm_key, name, category, address, city, state, postcode, "
-                "lat, lon, distance_miles, phone, website, email, lead_id, skip_reason, tier, tier_reasons) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "lat, lon, distance_miles, phone, website, email, lead_id, skip_reason, tier, tier_reasons, "
+                "wikidata, operator_wikidata, website_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     search_id, p["osm_key"], p["name"], p["category"], p["address"], p["city"], p["state"],
                     p["postcode"], p["lat"], p["lon"], p["distance_miles"], p["phone"], p["website"], p["email"],
                     existing["id"] if existing else None, p.get("skip_reason"), p.get("tier"),
-                    json.dumps(p.get("tier_reasons") or []),
+                    json.dumps(p.get("tier_reasons") or []), p.get("wikidata"), p.get("operator_wikidata"),
+                    "map" if p["website"] else None,
                 ),
             )
         shown = sum(1 for p in places if not p.get("skip_reason"))
@@ -360,8 +363,63 @@ def find_result_emails(search_id):
         enrich.flag_shared_contacts(search_id)
 
 
+def fill_websites(search_id):
+    """Websites for places the map lists without one (see crm/websites.py). Returns how many found."""
+    from . import enrich, websites
+
+    rows = query("SELECT r.*, l.website AS lead_website, l.website_source AS lead_source FROM search_results r "
+                 "LEFT JOIN leads l ON l.id = r.lead_id WHERE r.search_id = ? AND r.skip_reason IS NULL "
+                 "AND COALESCE(r.website, '') = '' ORDER BY r.distance_miles", (search_id,))
+    if not rows:
+        return 0
+    found = {r["id"]: (r["lead_website"], r["lead_source"]) for r in rows if r["lead_website"]}
+    rest = [r for r in rows if r["id"] not in found]
+    agent = enrich.user_agent()
+    own = websites.wikidata_websites([r["wikidata"] for r in rest], agent)
+    systems = websites.wikidata_websites([r["operator_wikidata"] for r in rest if r["category"] == "library"], agent)
+    for r in rest:
+        if r["wikidata"] in own:
+            found[r["id"]] = (own[r["wikidata"]], "wikidata")
+        elif r["category"] == "library" and r["operator_wikidata"] in systems:
+            found[r["id"]] = (systems[r["operator_wikidata"]], "library_system")
+    key = current_app.config.get("BRAVE_SEARCH_API_KEY")
+    todo = [dict(r) for r in rest if r["id"] not in found][:current_app.config.get("WEBSITE_SEARCH_LIMIT", 500)]
+    if key and todo:
+        limiter = websites.RateLimiter(1.1)   # the free Brave plan allows one search a second
+        fetcher_agent = agent
+
+        def one(place):
+            return place["id"], websites.search_website(place, key, enrich._Fetcher(fetcher_agent), limiter=limiter)
+
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="crm-site") as pool:
+            for result_id, url in pool.map(one, todo):
+                if url:
+                    found[result_id] = (url, "web_search")
+    for result_id, (url, source) in found.items():
+        _save_website(result_id, url, source)
+    return len(found)
+
+
+def _save_website(result_id, url, source):
+    """A website found for a place (and its venue, if it has none yet); re-scores its budget tier."""
+    from . import venue_tiers
+
+    row = query("SELECT * FROM search_results WHERE id = ?", (result_id,), one=True)
+    tier, reasons = venue_tiers.rescore(row["name"], row["category"], url, json.loads(row["tier_reasons"] or "[]"))
+    execute("UPDATE search_results SET website = ?, website_source = ?, tier = ?, tier_reasons = ? WHERE id = ?",
+            (url, source, tier, json.dumps(reasons), result_id))
+    lead = query("SELECT * FROM leads WHERE id = ?", (row["lead_id"],), one=True) if row["lead_id"] else None
+    if lead and not lead["website"]:
+        tier, reasons = venue_tiers.rescore(lead["name"], lead["category"], url, json.loads(lead["tier_reasons"] or "[]"))
+        execute("UPDATE leads SET website = ?, website_source = ?, tier = ?, tier_reasons = ?, "
+                "email_status = CASE WHEN email_status = 'not_found' THEN 'missing' ELSE email_status END WHERE id = ?",
+                (url, source, tier, json.dumps(reasons), lead["id"]))
+
+
 def _find_result_emails(search_id):
     from . import enrich
+
+    fill_websites(search_id)
 
     # Places already in the CRM whose website was checked before: show what was found then.
     execute(
@@ -495,12 +553,13 @@ def import_results(search_id, result_ids, user_id, owner_id=None, log=True):
         cur = conn.execute(
             "INSERT INTO leads (name, category, address, city, state, postcode, lat, lon, phone, website, email, "
             "email_status, owner_id, source, osm_key, search_id, contact_form_url, people, tier, tier_reasons, "
-            "created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?,?,?,?,?)",
+            "website_source, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'osm', ?,?,?,?,?,?,?,?,?)",
             (
                 r["name"], r["category"], r["address"], r["city"], r["state"], r["postcode"], r["lat"], r["lon"],
                 r["phone"], r["website"], r["email"], "found" if r["email"] else "missing", owner_id,
-                r["osm_key"], search_id, r["contact_form_url"], r["people"], r["tier"], r["tier_reasons"], now, now,
+                r["osm_key"], search_id, r["contact_form_url"], r["people"], r["tier"], r["tier_reasons"],
+                r["website_source"], now, now,
             ),
         )
         lead_id = cur.lastrowid

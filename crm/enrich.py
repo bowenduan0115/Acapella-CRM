@@ -1234,11 +1234,31 @@ def user_agent():
     return f"AcappellaCRM/1.0 (+{contact})" if contact else "AcappellaCRM/1.0"
 
 
+def find_lead_website(lead, user_id=None):
+    """A venue with no website: search the web for it (when a search key is set). Returns the
+    updated lead, or None."""
+    from . import websites
+
+    key = current_app.config.get("BRAVE_SEARCH_API_KEY")
+    if not key:
+        return None
+    url = websites.search_website(dict(lead), key, _Fetcher(user_agent()))
+    if not url:
+        return None
+    tier, reasons = venue_tiers.rescore(lead["name"], lead["category"], url, json.loads(lead["tier_reasons"] or "[]"))
+    execute("UPDATE leads SET website = ?, website_source = 'web_search', tier = ?, tier_reasons = ? WHERE id = ?",
+            (url, tier, json.dumps(reasons), lead["id"]))
+    activity.log(lead["id"], "updated", f"Found their website by web search: {url}", user_id=user_id)
+    return query("SELECT * FROM leads WHERE id = ?", (lead["id"],), one=True)
+
+
 def enrich_lead(lead_id, user_id=None, fetcher=None):
     """Look for the right contact on the lead's website and save what's found."""
     lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
     if lead is None:
         return None
+    if not lead["website"] and fetcher is None:
+        lead = find_lead_website(lead, user_id=user_id) or lead
     if not lead["website"]:
         if not lead["email"]:
             execute("UPDATE leads SET email_status = 'not_found' WHERE id = ?", (lead_id,))
@@ -1275,6 +1295,21 @@ def save_tier(table, row_id, site_reasons):
     tier, _ = venue_tiers.combine(reasons)
     execute(f"UPDATE {table} SET tier = ?, tier_reasons = ? WHERE id = ?", (tier, json.dumps(reasons), row_id))
     return tier
+
+
+def rescore_tiers():
+    """Re-score every stored venue with the current venue_tiers rules. Returns {table: rows changed}."""
+    changed = {}
+    for table in ("leads", "search_results"):
+        changed[table] = 0
+        for row in query(f"SELECT id, name, category, website, tier, tier_reasons FROM {table}"):
+            tier, reasons = venue_tiers.rescore(row["name"], row["category"], row["website"],
+                                                json.loads(row["tier_reasons"] or "[]"))
+            text = json.dumps(reasons)
+            if tier != row["tier"] or text != (row["tier_reasons"] or "[]"):
+                execute(f"UPDATE {table} SET tier = ?, tier_reasons = ? WHERE id = ?", (tier, text, row["id"]))
+                changed[table] += 1
+    return changed
 
 
 def save_people(lead_id, people):

@@ -158,7 +158,10 @@
           {% if same_email %}<div class="small"><span class="badge amber">⚠ Same email as</span> {% for o in same_email[:3] %}<a href="{{ url_for('leads.detail', lead_id=o.id) }}">{{ o.name }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if same_email | length > 3 %} and {{ same_email | length - 3 }} more{% endif %}. Make sure it's really this venue's contact.</div>{% endif %}</dd>
         <dt>Phone</dt><dd>{% if lead.phone %}<a href="tel:{{ lead.phone }}">{{ lead.phone }}</a>{% else %}—{% endif %}</dd>
         {% if lead.contact_form_url %}<dt>Contact form</dt><dd><a href="{{ lead.contact_form_url | safe_url }}" target="_blank" rel="noopener">Message them on their website ↗</a></dd>{% endif %}
-        <dt>Website</dt><dd>{% if lead.website %}<a href="{{ lead.website | safe_url }}" target="_blank" rel="noopener">{{ lead.website.replace('https://','').replace('http://','').rstrip('/') }}</a>{% else %}—{% endif %}</dd>
+        <dt>Website</dt><dd>{% if lead.website %}<a href="{{ lead.website | safe_url }}" target="_blank" rel="noopener">{{ lead.website.replace('https://','').replace('http://','').rstrip('/') }}</a>
+          {%- if lead.website_source == 'web_search' %} <span class="badge amber" title="The map had no website; a web search found this one, and its pages name the venue and its address. Worth a glance.">found by web search</span>
+          {%- elif lead.website_source == 'wikidata' %} <span class="small muted">(from Wikidata)</span>
+          {%- elif lead.website_source == 'library_system' %} <span class="small muted">(its library system's website)</span>{% endif %}{% else %}—{% endif %}</dd>
         <dt>Address</dt><dd>{{ [lead.address, lead.city, lead.state, lead.postcode] | select | join(', ') or '—' }}
           {% if lead.lat %}<br><a class="small" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat={{ lead.lat }}&mlon={{ lead.lon }}#map=17/{{ lead.lat }}/{{ lead.lon }}">Map ↗</a>{% endif %}</dd>
         <dt>Source</dt><dd class="small">{{ {'osm': 'Map search', 'manual': 'Added by hand', 'csv': 'CSV import'}.get(lead.source, lead.source) }}{% if lead.search_id %} (<a href="{{ url_for('sourcing.results', search_id=lead.search_id) }}">search #{{ lead.search_id }}</a>){% endif %}</dd>
@@ -166,9 +169,9 @@
         <dt>Last reply</dt><dd class="small">{{ lead.last_reply_at | localtime or '—' }}</dd>
         <dt>Added</dt><dd class="small">{{ lead.created_at | localtime }}</dd>
       </dl>
-      {% if lead.website %}
+      {% if lead.website or config.BRAVE_SEARCH_API_KEY %}
       <form method="post" action="{{ url_for('leads.find_email', lead_id=lead.id) }}" class="mt">
-        {{ csrf_field() }}<button class="btn secondary small">🔍 {{ 'Find more emails on their website' if lead.email else 'Find email on their website' }}</button>
+        {{ csrf_field() }}<button class="btn secondary small">🔍 {{ 'Find their website and email' if not lead.website else 'Find more emails on their website' if lead.email else 'Find email on their website' }}</button>
       </form>
       {% endif %}
       {% if candidates | length > 1 or (candidates and candidates[0].email != lead.email) %}
