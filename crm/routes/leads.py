@@ -16,6 +16,7 @@ from ..jobs import submit
 from ..mailer import MERGE_FIELDS, SendError, merge_context, render, send_to_lead, thread_for_reply
 from ..outreach import enroll_leads, stop_enrollments
 from ..settings_store import local_today
+from ..tours import add_leads, all_tours, get_tour, parse_tour_id, remove_leads, tours_by_lead
 
 bp = Blueprint("leads", __name__, url_prefix="/leads")
 
@@ -73,6 +74,12 @@ def _filters(args):
         where.append("(l.email IS NULL OR l.email = '')")
     elif email == "bounced":
         where.append("l.email_status = 'bounced'")
+    tour = args.get("tour") or ""
+    if tour == "none":
+        where.append("NOT EXISTS (SELECT 1 FROM lead_tours lt WHERE lt.lead_id = l.id)")
+    elif tour.isdigit():
+        where.append("EXISTS (SELECT 1 FROM lead_tours lt WHERE lt.lead_id = l.id AND lt.tour_id = ?)")
+        params.append(int(tour))
     if args.get("search_id", "").isdigit():
         where.append("l.search_id = ?")
         params.append(int(args["search_id"]))
@@ -100,9 +107,12 @@ def index():
     campaigns = query("SELECT id, name FROM campaigns WHERE active = 1 ORDER BY name")
     args = request.args.to_dict()
     args.pop("page", None)
+    current_tour = get_tour(int(args["tour"])) if args.get("tour", "").isdigit() else None
     return render_template(
         "leads/list.html", leads=rows, total=total, page=page, per_page=per_page,
         pages=max(1, -(-total // per_page)), users=active_users(), campaigns=campaigns, args=args,
+        tours=all_tours(include_archived=True), current_tour=current_tour,
+        lead_tours=tours_by_lead([r["id"] for r in rows]),
     )
 
 
@@ -116,10 +126,12 @@ def export_csv():
     )
     out = io.StringIO()
     writer = csv.writer(out)
-    header = CSV_COLUMNS + ["owner", "opted_out", "last_contacted_at", "last_reply_at", "next_follow_up", "crm_id"]
+    header = CSV_COLUMNS + ["tours", "owner", "opted_out", "last_contacted_at", "last_reply_at", "next_follow_up", "crm_id"]
     writer.writerow(header)
+    tours = tours_by_lead([r["id"] for r in rows])
     for r in rows:
         writer.writerow([r[c] or "" for c in CSV_COLUMNS] + [
+            "; ".join(t["name"] for t in tours.get(r["id"], [])),
             r["owner_name"] or "", "yes" if r["opted_out"] else "", r["last_contacted_at"] or "",
             r["last_reply_at"] or "", r["next_follow_up"] or "", r["id"],
         ])
@@ -174,7 +186,7 @@ def new():
         form = request.form
         if not form.get("name", "").strip():
             flash("A lead needs a name.", "error")
-            return render_template("leads/form.html", lead=form, users=active_users())
+            return render_template("leads/form.html", lead=form, users=active_users(), tours=all_tours())
         now = now_iso()
         email = form.get("email", "").strip().lower() or None
         lead_id = execute(
@@ -191,8 +203,12 @@ def new():
         activity.log(lead_id, "created", "Added by hand")
         if form.get("note", "").strip():
             activity.log(lead_id, "note", form["note"].strip())
+        tour_id = parse_tour_id(form.get("tour_id"))
+        if tour_id:
+            add_leads([lead_id], tour_id)
         return redirect(url_for("leads.detail", lead_id=lead_id))
-    return render_template("leads/form.html", lead={"owner_id": g.user["id"]}, users=active_users())
+    return render_template("leads/form.html", lead={"owner_id": g.user["id"], "tour_id": request.args.get("tour", "")},
+                           users=active_users(), tours=all_tours())
 
 
 @bp.route("/<int:lead_id>")
@@ -223,6 +239,7 @@ def detail(lead_id):
         campaigns=campaigns, templates=templates, users=active_users(), last_message=last,
         reply_subject=reply_subject, merge_fields=MERGE_FIELDS,
         candidates=stored_candidates(lead),
+        lead_tour_list=tours_by_lead([lead_id]).get(lead_id, []), tours=all_tours(),
     )
 
 
@@ -410,6 +427,24 @@ def use_email(lead_id):
     return redirect(url_for("leads.detail", lead_id=lead_id))
 
 
+@bp.route("/<int:lead_id>/tours", methods=["POST"])
+@login_required
+def add_tour(lead_id):
+    _get_lead(lead_id)
+    tour_id = parse_tour_id(request.form.get("tour_id"))
+    if tour_id:
+        add_leads([lead_id], tour_id)
+    return redirect(url_for("leads.detail", lead_id=lead_id))
+
+
+@bp.route("/<int:lead_id>/tours/<int:tour_id>/remove", methods=["POST"])
+@login_required
+def remove_tour(lead_id, tour_id):
+    _get_lead(lead_id)
+    remove_leads([lead_id], tour_id)
+    return redirect(url_for("leads.detail", lead_id=lead_id))
+
+
 @bp.route("/<int:lead_id>/delete", methods=["POST"])
 @login_required
 def delete(lead_id):
@@ -461,6 +496,19 @@ def bulk():
                 reasons[reason] = reasons.get(reason, 0) + 1
             msg += " Skipped " + ", ".join(f"{c} ({r})" for r, c in reasons.items()) + "."
         flash(msg, "success" if result["enrolled"] else "error")
+    elif action in ("tour_add", "tour_remove"):
+        tour = get_tour(parse_tour_id(request.form.get("tour_id")))
+        if tour is None:
+            flash("Choose a tour.", "error")
+            return redirect(back)
+        if action == "tour_add":
+            changed = add_leads(ids, tour["id"], user_id=g.user["id"])
+            already = n - changed
+            flash(f"Added {changed} lead{'s' if changed != 1 else ''} to “{tour['name']}”"
+                  + (f" ({already} {'were' if already != 1 else 'was'} already on it)." if already else "."), "success")
+        else:
+            changed = remove_leads(ids, tour["id"], user_id=g.user["id"])
+            flash(f"Removed {changed} lead{'s' if changed != 1 else ''} from “{tour['name']}”.", "success")
     elif action == "find_emails":
         submit(enrich_many, ids, user_id=g.user["id"])
         flash(f"Looking for emails on {n} website{'s' if n != 1 else ''} in the background. Refresh in a minute.", "success")

@@ -16,6 +16,7 @@ name and title are saved on the lead when found.
 It respects robots.txt and only looks at a handful of pages per site.
 """
 import json
+import logging
 import re
 from urllib import robotparser
 from urllib.parse import urljoin, urlparse
@@ -188,6 +189,8 @@ NOT_NAME_WORDS = {
     "program", "programs", "information", "general", "inquiries", "questions", "team", "member", "members",
     "first", "last", "name", "your", "full", "required", "submit", "subscribe", "sign", "log", "learn", "find",
     "get", "join", "support", "give", "apply", "now", "today", "upcoming", "all", "file", "upload", "united",
+    "online", "consultations", "consultation", "text", "chat", "ask", "please", "completed", "certification",
+    "schedule", "research", "appointment", "appointments", "book", "reserve", "request", "register", "visit",
     "states", "america",
 }
 
@@ -307,6 +310,18 @@ class _Page:
         return text
 
 
+def _is_title(segment):
+    """Job titles start or end with the job word: "Events Coordinator", "Head of Library Services".
+    A sentence that merely mentions one ("completed a program with the principal") doesn't count."""
+    words = [w.strip(".,:;()").lower() for w in segment.split()]
+    words = [w for w in words if w]
+    if not words or words[0] in {"please", "contact", "email", "call", "for", "the", "a", "an", "our", "your"}:
+        return False
+    if words[0] in ("assistant", "associate", "interim", "senior", "executive", "acting", "chief") and len(words) > 1:
+        words = words[1:]
+    return _find_phrase(words[0], TITLE_WORDS) is not None or _find_phrase(words[-1], TITLE_WORDS) is not None
+
+
 def _describe(email, context, roles, site, banned):
     """Score an address and pull the person's name and title from its context."""
     local, _, domain = email.partition("@")
@@ -336,7 +351,7 @@ def _describe(email, context, roles, site, banned):
     segments = [seg.strip(" .,:;-–—|·•*") for line in lines for seg in _split_segments(line.replace(email, " "))]
     segments = [seg for seg in segments if seg and not EMAIL_RE.search(seg) and not any(ch.isdigit() for ch in seg)
                 and len(seg.split()) <= 7 and len(seg) <= 70]
-    titled = [seg for seg in segments if _find_phrase(seg, TITLE_WORDS)]
+    titled = [seg for seg in segments if _is_title(seg)]
     if phrase:
         titled = [seg for seg in titled if _phrase_re(phrase).search(seg)] or titled
 
@@ -428,8 +443,7 @@ def find_contacts(website, category=None, fetcher=None):
     url = _normalize_url(website)
     if not url:
         return []
-    contact = current_app.config.get("OSM_CONTACT_EMAIL")
-    fetcher = fetcher or _Fetcher(f"AcappellaCRM/1.0 (+{contact})" if contact else "AcappellaCRM/1.0")
+    fetcher = fetcher or _Fetcher(user_agent())
     page = fetcher.get(url)
     if page is None:
         return []
@@ -481,6 +495,26 @@ def _who(c):
     return f"{person} ({c['email']})" if person else c["email"]
 
 
+def normalize_candidates(candidates):
+    return [{"email": c["email"], "name": c.get("name", ""), "role": c.get("role", ""),
+             "match": c.get("match", "")} for c in candidates]
+
+
+def lookup(website, category=None, user_agent=None):
+    """Thread-safe lookup for one website (no app context needed): ranked contacts, or [] on any error."""
+    fetcher = _Fetcher(user_agent or "AcappellaCRM/1.0")
+    try:
+        return normalize_candidates(find_contacts(website, category=category, fetcher=fetcher))
+    except Exception:  # never let one bad site break a batch
+        logging.getLogger(__name__).exception("Email lookup failed for %s", website)
+        return []
+
+
+def user_agent():
+    contact = current_app.config.get("OSM_CONTACT_EMAIL")
+    return f"AcappellaCRM/1.0 (+{contact})" if contact else "AcappellaCRM/1.0"
+
+
 def enrich_lead(lead_id, user_id=None, fetcher=None):
     """Look for the right contact on the lead's website and save what's found."""
     lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
@@ -496,8 +530,14 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
     except Exception:  # never let one bad site break a batch
         current_app.logger.exception("Email lookup failed for lead %s", lead_id)
         candidates = []
-    candidates = [{"email": c["email"], "name": c.get("name", ""), "role": c.get("role", ""),
-                   "match": c.get("match", "")} for c in candidates]
+    return apply_candidates(lead_id, normalize_candidates(candidates), user_id=user_id)
+
+
+def apply_candidates(lead_id, candidates, user_id=None):
+    """Save contacts found on a lead's website: fill in or upgrade its email, keep the rest as alternatives."""
+    lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
+    if lead is None:
+        return None
     emails = [c["email"] for c in candidates]
     if not candidates:
         if not lead["email"]:
@@ -511,7 +551,7 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
     if not lead["email"]:
         updates.update(email=best["email"], email_status="found")
     elif lead["email_status"] == "found" and best["email"] != lead["email"]:
-        # An earlier lookup picked e.g. a general inbox; if a better-matched person turned up
+        # An earlier lookup (or the map) gave e.g. a general inbox; if a better-matched person turned up
         # and nobody has emailed this lead yet, switch. Typed-in or confirmed emails are never changed.
         current = next((c for c in candidates if c["email"] == lead["email"]), {"match": ""})
         if MATCH_RANK[best["match"]] > MATCH_RANK[current["match"]] and not _already_emailed(lead_id):
@@ -537,6 +577,8 @@ def enrich_lead(lead_id, user_id=None, fetcher=None):
         activity.log(lead_id, "email_found", f"Switched to {_who(best)}, found on their website, instead of {lead['email']}{extra}", user_id=user_id)
     elif updates.get("email"):
         activity.log(lead_id, "email_found", f"Found {_who(best)} on their website{extra}", user_id=user_id)
+    elif not lead["email_candidates"]:
+        activity.log(lead_id, "email_found", f"Found {_who(best)} on their website{extra}; kept {lead['email']}", user_id=user_id)
     else:
         activity.log(lead_id, "email_found", f"Looked again: best match on their website is {_who(best)}{extra}", user_id=user_id)
     return emails

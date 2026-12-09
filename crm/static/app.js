@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (action) {
     const sync = () => {
       document.querySelectorAll("[data-for-action]").forEach((el) => {
-        el.hidden = el.dataset.forAction !== action.value;
+        el.hidden = !el.dataset.forAction.split(" ").includes(action.value);
       });
     };
     action.addEventListener("change", sync);
@@ -108,5 +108,31 @@ document.addEventListener("DOMContentLoaded", () => {
       form.querySelector("[name=in_reply_to]").value = "";
       form.querySelector("[data-reply-note]").hidden = true;
     });
+  }
+
+  // Search results: follow the email lookup. Reload to show new emails, but never
+  // while someone has ticked places (that would lose their selection).
+  const progressBox = document.querySelector("[data-email-progress]");
+  if (progressBox) {
+    let polls = 0;
+    const poll = async () => {
+      try {
+        const data = await (await fetch(progressBox.dataset.emailProgress, { credentials: "same-origin" })).json();
+        progressBox.querySelector("[data-progress-text]").textContent = `${data.checked} of ${data.total} checked`;
+        progressBox.querySelector("[data-progress-bar]").style.width = data.total ? `${(100 * data.checked) / data.total}%` : "0%";
+        polls += 1;
+        const nothingTicked = !document.querySelector(".result-check:checked");
+        if (nothingTicked && (data.status !== "finding_emails" || polls % 3 === 0)) {
+          window.location.reload();
+          return;
+        }
+        if (data.status !== "finding_emails") {
+          progressBox.querySelector("[data-progress-text]").textContent = "All done. Refresh the page to see every email.";
+          return;
+        }
+      } catch (e) { /* try again next time */ }
+      setTimeout(poll, 4000);
+    };
+    setTimeout(poll, 4000);
   }
 });

@@ -1,19 +1,25 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, email_badge, pager with context %}
-{% block title %}Leads{% endblock %}
+{% from "_macros.html" import status_badge, email_badge, pager, tour_dates, tour_tag with context %}
+{% block title %}{{ current_tour.name if current_tour else 'Leads' }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Leads</h1><p class="muted mb0">{{ total }} matching lead{{ 's' if total != 1 }}</p></div>
+  <div>{% if current_tour %}<p class="small muted mb0"><a href="{{ url_for('tours.index') }}">← Tours</a></p>{% endif %}
+    <h1>{{ '🗺 ' ~ current_tour.name if current_tour else 'Leads' }}</h1><p class="muted mb0">{{ total }} matching lead{{ 's' if total != 1 }}{% if current_tour and tour_dates(current_tour) %} · {{ tour_dates(current_tour) }}{% endif %}</p></div>
   <div class="actions">
     <a class="btn ghost" href="{{ url_for('leads.export_csv', **args) }}">⇩ Export CSV</a>
     <a class="btn ghost" href="{{ url_for('leads.import_csv') }}">⇧ Import CSV</a>
-    <a class="btn secondary" href="{{ url_for('leads.new') }}">＋ Add lead</a>
-    <a class="btn" href="{{ url_for('sourcing.index') }}">⌖ Find leads</a>
+    {% if current_tour %}<a class="btn ghost" href="{{ url_for('tours.edit', tour_id=current_tour.id) }}">✎ Edit tour</a>
+    <a class="btn secondary" href="{{ url_for('tours.add_by_location', tour_id=current_tour.id) }}">📍 Add leads by location</a>{% endif %}
+    <a class="btn secondary" href="{{ url_for('leads.new', tour=current_tour.id) if current_tour else url_for('leads.new') }}">＋ Add lead</a>
+    <a class="btn" href="{{ url_for('sourcing.index', tour=current_tour.id) if current_tour else url_for('sourcing.index') }}">⌖ Find leads{{ ' for this tour' if current_tour }}</a>
   </div>
 </div>
+{% if current_tour and current_tour.notes %}<div class="panel tour-head small">{{ current_tour.notes }}</div>{% endif %}
 
 <form class="filters panel" method="get">
   <input type="search" name="q" placeholder="Search name, city, email, contact…" value="{{ args.q }}">
+  <select name="tour"><option value="">Any tour</option><option value="none" {{ 'selected' if args.tour == 'none' }}>Not on a tour</option>
+    {% for t in tours %}<option value="{{ t.id }}" {{ 'selected' if args.tour == t.id|string }}>{{ t.name }}{{ ' (archived)' if t.archived }}</option>{% endfor %}</select>
   <select name="status"><option value="">Any status</option>
     {% for k, v in LEAD_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if args.status == k }}>{{ v[0] }}</option>{% endfor %}</select>
   <select name="category"><option value="">Any type</option>
@@ -44,6 +50,8 @@
     <select name="action" data-bulk-action>
       <option value="">Bulk action…</option>
       <option value="enroll">Start a campaign</option>
+      <option value="tour_add">Add to tour</option>
+      {% if lead_tours %}<option value="tour_remove">Remove from tour</option>{% endif %}
       <option value="find_emails">Find emails on websites</option>
       <option value="assign">Assign owner</option>
       <option value="status">Change status</option>
@@ -52,6 +60,9 @@
     <select name="campaign_id" data-for-action="enroll" hidden>{% for c in campaigns %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
     <select name="owner_id" data-for-action="assign" hidden><option value="me">Me</option><option value="">Nobody</option>
       {% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
+    <select name="tour_id" data-for-action="tour_add tour_remove" hidden>
+      {% if not tours %}<option value="">No tours yet: create one under Tours</option>{% endif %}
+      {% for t in tours if not t.archived or (current_tour and t.id == current_tour.id) %}<option value="{{ t.id }}" {{ 'selected' if current_tour and t.id == current_tour.id }}>{{ t.name }}</option>{% endfor %}</select>
     <select name="status" data-for-action="status" hidden>{% for k, v in LEAD_STATUSES.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
     <button class="btn small">Apply</button>
   </div>
@@ -67,9 +78,13 @@
     <tr class="{{ 'dim' if l.status in ('not_interested', 'do_not_contact') }}">
       <td><input type="checkbox" class="lead-check" name="ids" value="{{ l.id }}"></td>
       <td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
-        <span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% if l.state %}, {{ l.state }}{% endif %}{% endif %}{% if l.active_campaign %} · ▶ {{ l.active_campaign }}{% endif %}</span></td>
+        <span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% if l.state %}, {{ l.state }}{% endif %}{% endif %}{% if l.active_campaign %} · ▶ {{ l.active_campaign }}{% endif %}
+          {% if lead_tours.get(l.id) %}<span class="tour-tags">{% for t in lead_tours[l.id] if not current_tour or t.id != current_tour.id %}{{ tour_tag(t) }}{% endfor %}</span>{% endif %}</span></td>
       <td>{{ status_badge(l.status) }}</td>
-      <td class="small">{% if l.email and l.email_status != 'bounced' and not l.opted_out %}{{ l.email }}{% else %}{{ email_badge(l) }}{% endif %}</td>
+      <td class="small">{% if l.email and l.email_status != 'bounced' and not l.opted_out %}{{ l.email }}{% else %}{{ email_badge(l) }}{% endif %}
+        {% if l.contact_name or l.contact_role %}<span class="sub">{{ [l.contact_name, l.contact_role] | select | join(', ') }}</span>{% endif %}
+        {% set others = (l.email_candidates | fromjson) | rejectattr('email', 'equalto', l.email) | list %}
+        {% if others %}<a class="sub" href="{{ url_for('leads.detail', lead_id=l.id) }}#contacts">+{{ others | length }} other contact{{ 's' if others | length != 1 }}</a>{% endif %}</td>
       <td class="small">{{ l.owner_name or '—' }}</td>
       <td class="small nowrap">{{ l.last_contacted_at | reltime or '—' }}{% if l.last_reply_at %}<span class="sub">replied {{ l.last_reply_at | reltime }}</span>{% endif %}</td>
       <td class="small nowrap">{{ l.next_follow_up | localdate if l.next_follow_up else '—' }}</td>
@@ -80,7 +95,8 @@
   </div>
   {{ pager(page, pages, 'leads.index', args) }}
   {% else %}
-  <div class="empty">No leads here yet. <a href="{{ url_for('sourcing.index') }}">Find some nearby</a> or <a href="{{ url_for('leads.new') }}">add one by hand</a>.</div>
+  <div class="empty">{% if current_tour %}No leads on this tour yet. <a href="{{ url_for('sourcing.index', tour=current_tour.id) }}">Search near a tour stop</a>, or add existing leads from the <a href="{{ url_for('leads.index') }}">full list</a> with “Add to tour”.</div>
+  {% else %}<div class="empty">No leads here yet. <a href="{{ url_for('sourcing.index') }}">Find some nearby</a> or <a href="{{ url_for('leads.new') }}">add one by hand</a>.</div>{% endif %}
   {% endif %}
 </form>
 {% endblock %}

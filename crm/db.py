@@ -177,9 +177,47 @@ CREATE TABLE job_runs (
 );
 """
 
+# Tours: group leads by trip. A lead can be on several tours (the same school on
+# the spring and the fall tour); a map search can belong to one tour, and leads
+# added from it join that tour.
+MIGRATION_2 = """
+CREATE TABLE tours (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    start_date TEXT,                       -- YYYY-MM-DD
+    end_date TEXT,                         -- YYYY-MM-DD
+    notes TEXT,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE lead_tours (
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    tour_id INTEGER NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (lead_id, tour_id)
+);
+CREATE INDEX idx_lead_tours_tour ON lead_tours(tour_id);
+
+ALTER TABLE searches ADD COLUMN tour_id INTEGER REFERENCES tours(id) ON DELETE SET NULL;
+"""
+
+# Searches look up emails for every place they find, so results show contacts
+# before anything is added. Each result keeps what its website lookup found.
+MIGRATION_3 = """
+ALTER TABLE search_results ADD COLUMN lookup_status TEXT;   -- NULL = not looked up, pending, done
+ALTER TABLE search_results ADD COLUMN email_candidates TEXT; -- JSON list, best first (same shape as leads)
+ALTER TABLE searches ADD COLUMN emails_total INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE searches ADD COLUMN emails_checked INTEGER NOT NULL DEFAULT 0;
+"""
+
 # Append new migrations here: (version_number, sql). Never edit old ones.
 MIGRATIONS = [
     (1, MIGRATION_1),
+    (2, MIGRATION_2),
+    (3, MIGRATION_3),
 ]
 
 

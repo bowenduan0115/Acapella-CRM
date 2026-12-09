@@ -6,21 +6,30 @@
   <div>
     <p class="small muted mb0"><a href="{{ url_for('sourcing.index') }}">← Find leads</a></p>
     <h1>{{ search.location_query }} <span class="muted" style="font-weight:400">· {{ '%g' % search.radius_miles }} mi</span></h1>
-    <p class="muted mb0 small">{% if search.display_name %}Centered on {{ search.display_name }} · {% endif %}searched by {{ search.user_name or '—' }} {{ search.created_at | reltime }}</p>
+    <p class="muted mb0 small">{% if search_tour %}🗺 <a href="{{ url_for('leads.index', tour=search_tour.id) }}">{{ search_tour.name }}</a> · {% endif %}{% if search.display_name %}Centered on {{ search.display_name }} · {% endif %}searched by {{ search.user_name or '—' }} {{ search.created_at | reltime }}</p>
   </div>
 </div>
 
 {% if search.status in ('queued', 'running') %}
-  <div class="panel"><span class="spinner"></span> Searching the map… this usually takes 5–60 seconds. The page refreshes on its own.</div>
+  <div class="panel"><span class="spinner"></span> Searching the map… this usually takes 5–60 seconds. Then each place's website is checked for emails. The page refreshes on its own.</div>
 {% elif search.status == 'error' %}
   <div class="flash error">{{ search.error }}</div>
   <a class="btn secondary" href="{{ url_for('sourcing.index') }}">Try again</a>
 {% else %}
+{% if search.status == 'finding_emails' %}
+<div class="panel" data-email-progress="{{ url_for('sourcing.progress', search_id=search.id) }}">
+  <div class="row" style="align-items:center;flex-wrap:nowrap"><span class="spinner" style="flex:0 0 auto"></span>
+    <div style="flex:1"><strong>Looking up emails on each website…</strong>
+      <span class="small muted" data-progress-text>{{ search.emails_checked }} of {{ search.emails_total }} checked</span>
+      <div class="progress"><span data-progress-bar style="width:{{ (100 * search.emails_checked / search.emails_total) if search.emails_total else 0 }}%"></span></div>
+      <p class="small muted mb0">Usually a few minutes. Emails fill in as they're found: the page updates on its own while nothing is ticked. You can already add places; their emails follow automatically.</p></div></div>
+</div>
+{% endif %}
 <div class="stats">
   <div class="stat"><div class="num">{{ stats.total or 0 }}</div><div class="lbl">Places found</div></div>
   <div class="stat"><div class="num">{{ stats.added or 0 }}</div><div class="lbl">Already in CRM</div></div>
-  <div class="stat"><div class="num">{{ stats.with_site or 0 }}</div><div class="lbl">Have a website</div></div>
-  <div class="stat"><div class="num">{{ stats.with_email or 0 }}</div><div class="lbl">Email on the map</div></div>
+  <div class="stat"><div class="num">{{ stats.with_email or 0 }}</div><div class="lbl">Have an email</div></div>
+  <div class="stat"><div class="num">{{ stats.best_matches or 0 }}</div><div class="lbl">Right person found</div></div>
 </div>
 
 <div class="filters" style="margin-bottom:1rem">
@@ -29,7 +38,9 @@
   <a class="btn {{ '' if category == c else 'secondary' }} small" href="{{ url_for('sourcing.results', search_id=search.id, category=c, show=show) }}">{{ LEAD_CATEGORIES.get(c, c) }} ({{ counts.get(c, 0) }})</a>
   {% endfor %}
   <span style="flex:1"></span>
-  <a class="small" href="{{ url_for('sourcing.results', search_id=search.id, category=category, show='all' if show == 'new' else 'new') }}">{{ 'Show all' if show == 'new' else 'Hide ones already in the CRM' }}</a>
+  {% for key, label in [('all', 'All'), ('email', 'With an email'), ('new', 'Not in the CRM yet')] %}
+  <a class="small" style="{{ 'font-weight:700' if show == key }}" href="{{ url_for('sourcing.results', search_id=search.id, category=category, show=key) }}">{{ label }}</a>{{ ' ·' if not loop.last }}
+  {% endfor %}
 </div>
 
 <form class="panel tight" method="post" action="{{ url_for('sourcing.import_selected', search_id=search.id) }}">
@@ -39,7 +50,9 @@
     <label class="inline small">Owner
       <select name="owner_id" style="width:auto"><option value="">Unassigned</option><option value="me" selected>Me</option>
         {% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select></label>
-    <label class="inline small"><input type="checkbox" name="find_emails" value="1" checked> Look up emails on their websites</label>
+    <label class="inline small">Tour
+      <select name="tour_id" style="width:auto"><option value="">No tour</option>
+        {% for t in tours %}<option value="{{ t.id }}" {{ 'selected' if search_tour and search_tour.id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
     <span style="flex:1"></span>
     <button class="btn small">Add selected to pipeline</button>
     <button class="btn secondary small" name="all_new" value="1" data-confirm="Add every place from this search that isn't already in the CRM?">Add all new</button>
@@ -47,17 +60,34 @@
   {% if results %}
   <div class="table-scroll">
   <table>
-    <thead><tr><th style="width:28px"><input type="checkbox" data-select-all=".result-check"></th><th>Place</th><th>Distance</th><th>Contact info on the map</th><th></th></tr></thead>
+    <thead><tr><th style="width:28px"><input type="checkbox" data-select-all=".result-check"></th><th>Place</th><th>Distance</th><th>Email & contact</th><th>Website & phone</th><th></th></tr></thead>
     {% for r in results %}
     <tr class="{{ 'dim' if r.lead_id }}">
-      <td>{% if not r.lead_id %}<input type="checkbox" class="result-check" name="ids" value="{{ r.id }}">{% endif %}</td>
+      <td>{% if not r.lead_id or tours %}<input type="checkbox" class="result-check" name="ids" value="{{ r.id }}">{% endif %}</td>
       <td><strong>{{ r.name }}</strong><span class="sub">{{ LEAD_CATEGORIES.get(r.category, r.category) }}{% if r.address or r.city %} · {{ [r.address, r.city, r.state] | select | join(', ') }}{% endif %}</span></td>
       <td class="nowrap">{{ r.distance_miles }} mi</td>
       <td class="small">
-        {% if r.email %}✉ {{ r.email }}<br>{% endif %}
+        {% set found = r.email_candidates | fromjson %}
+        {% if found %}
+          {% set best = found[0] %}
+          <div>✉ <strong>{{ best.email }}</strong>{% if best.match == 'best' %} <span class="badge green">Right person</span>{% endif %}</div>
+          {% if best.name or best.role %}<div class="muted">{{ [best.name, best.role] | select | join(', ') }}</div>{% endif %}
+          {% if r.email and r.email not in found | map(attribute='email') %}<div class="muted">On the map: {{ r.email }}</div>{% endif %}
+          {% if found | length > 1 %}
+          <details class="more-contacts"><summary>+{{ found | length - 1 }} more found on their site</summary>
+            {% for c in found[1:] %}<div>{{ c.email }}{% if c.name or c.role %} <span class="muted">· {{ [c.name, c.role] | select | join(', ') }}</span>{% endif %}{% if c.match == 'best' %} <span class="badge green">Right person</span>{% endif %}</div>{% endfor %}
+          </details>
+          {% endif %}
+        {% elif r.email %}✉ {{ r.email }} <span class="muted">(from the map)</span>
+        {% elif r.lookup_status == 'pending' %}<span class="muted"><span class="spinner"></span> checking their website…</span>
+        {% elif r.lookup_status == 'done' and r.website %}<span class="badge amber">None on their website</span>
+        {% elif not r.website %}<span class="muted">No website: call or visit</span>
+        {% else %}<span class="muted">Looked up when added</span>{% endif %}
+      </td>
+      <td class="small">
         {% if r.website %}<a href="{{ r.website | safe_url }}" target="_blank" rel="noopener">🌐 {{ r.website.replace('https://','').replace('http://','').rstrip('/')[:40] }}</a><br>{% endif %}
         {% if r.phone %}☎ {{ r.phone }}{% endif %}
-        {% if not (r.email or r.website or r.phone) %}<span class="muted">none listed</span>{% endif %}
+        {% if not (r.website or r.phone) %}<span class="muted">none listed</span>{% endif %}
       </td>
       <td class="nowrap small">{% if r.lead_id %}<a href="{{ url_for('leads.detail', lead_id=r.lead_id) }}">In CRM →</a>{% endif %}</td>
     </tr>

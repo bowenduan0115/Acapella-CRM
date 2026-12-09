@@ -34,3 +34,14 @@
     </div>
   </li>
 {%- endmacro %}
+
+{% macro tour_dates(t) -%}
+  {%- if t.start_date and t.end_date -%}{{ t.start_date | localdate }} – {{ t.end_date | localdate }}
+  {%- elif t.start_date -%}from {{ t.start_date | localdate }}
+  {%- elif t.end_date -%}until {{ t.end_date | localdate }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro tour_tag(t) -%}
+  <a class="badge teal" href="{{ url_for('leads.index', tour=t.id) }}" title="{{ tour_dates(t) }}">🗺 {{ t.name }}</a>
+{%- endmacro %}

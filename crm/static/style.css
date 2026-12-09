@@ -156,3 +156,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(43,58,103,.2
 .auth-box { max-width: 460px; margin: 8vh auto; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #ccc; border-top-color: var(--brand); border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Tours */
+.badge.teal { background: #dcf3f1; color: #0f766e; text-decoration: none; }
+a.badge.teal:hover { background: #c4ebe7; }
+.tour-tags { display: inline-flex; flex-wrap: wrap; gap: .25rem; margin-left: .25rem; vertical-align: middle; }
+.tour-head { border-left: 4px solid #14b8a6; }
+
+/* Search results: other contacts found on a venue's site */
+.more-contacts summary { cursor: pointer; color: var(--muted); margin-top: .2rem; }
+.more-contacts > div { margin: .15rem 0 0 .9rem; }

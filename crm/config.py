@@ -65,6 +65,8 @@ class Config:
     # addresses such as admin@example.org with 403 Forbidden.
     OSM_CONTACT_EMAIL = os.environ.get("OSM_CONTACT_EMAIL", "") or SMTP_USER or ""
     MAX_RESULTS_PER_CATEGORY = _int("MAX_RESULTS_PER_CATEGORY", 150)
+    # Websites read at the same time when a search looks up emails (each one is a different venue's site).
+    EMAIL_LOOKUP_WORKERS = _int("EMAIL_LOOKUP_WORKERS", 8)
     MAX_RADIUS_MILES = _int("MAX_RADIUS_MILES", 100)
 
     # --- Background jobs ---------------------------------------------------

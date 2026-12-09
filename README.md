@@ -72,11 +72,13 @@ Everyone needs to reach the same running copy, so host it somewhere that stays o
 
 ## 4. Day-to-day use
 
-1. **Find leads.** Enter a tour stop and a radius, tick venue types, then add the good matches with "Look up emails" checked.
-2. **Check the Leads list.** Filter by "Missing email" and fill gaps by hand (call them, or use their site's contact form and log a note).
-3. **Start a campaign.** Tick leads, choose *Bulk action → Start a campaign*. Three starter campaigns are included; edit the wording under **Campaigns**.
-4. **Watch the dashboard.** "Replies waiting on us" lists every lead that has answered. Open one and reply from the lead page so the whole thread stays in the CRM.
-5. **Move leads along the pipeline** as you negotiate. Use **notes** for phone calls and pricing, and **follow-up reminders** for anything manual.
+1. **Create a tour** under **Tours** (e.g. "Spring 2027 — New England", with dates). Each tour shows how many of its leads have been contacted, replied and booked.
+2. **Find leads.** Enter a tour stop and a radius, pick the tour and tick venue types. The search finds the places, then reads each one's website for emails (usually a few minutes; the page shows progress). Results show the best email and contact for each place, plus anyone else found on its site. Add the good matches: everything you add joins the tour, with its contacts. A venue can be on more than one tour; places already in the CRM can be ticked and added to another tour too.
+   To put many existing leads on a tour at once, open the tour and use **📍 Add leads by location**: everything near a place (most reliable), everything from one search, or by city/state. You see the list before anything is added.
+3. **Check the Leads list.** Filter by tour and by "Missing email" and fill gaps by hand (call them, or use their site's contact form and log a note).
+4. **Start a campaign.** Tick leads, choose *Bulk action → Start a campaign*. Three starter campaigns are included; edit the wording under **Campaigns**.
+5. **Watch the dashboard.** "Replies waiting on us" lists every lead that has answered. Open one and reply from the lead page so the whole thread stays in the CRM.
+6. **Move leads along the pipeline** as you negotiate. Use **notes** for phone calls and pricing, and **follow-up reminders** for anything manual.
 
 ## 5. Changing and extending it
 
@@ -97,6 +99,7 @@ crm/
   db.py              database schema + migrations
   auth.py            users, passwords, permissions
   sourcing.py        OpenStreetMap search
+  tours.py           grouping leads by tour
   enrich.py          finding emails on venue websites
   contact_roles.py   job titles the email finder looks for, per venue type
   mailer.py          composing/sending email, merge fields, unsubscribe

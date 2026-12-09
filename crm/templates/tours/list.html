@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tour_dates %}
+{% block title %}Tours{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Tours</h1><p class="muted mb0">Group leads by trip. A venue can be on more than one tour.</p></div>
+  <div class="actions"><a class="btn" href="{{ url_for('tours.new') }}">＋ New tour</a></div>
+</div>
+<div class="panel tight">
+  {% if tours %}
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Tour</th><th>Stops searched</th><th>Leads</th><th>No email yet</th><th>Contacted</th><th>Replied</th><th>Booked</th><th></th></tr></thead>
+    {% for t in tours %}
+    <tr class="{{ 'dim' if t.archived }}">
+      <td><a href="{{ url_for('leads.index', tour=t.id) }}"><strong>{{ t.name }}</strong></a>{% if t.archived %} <span class="badge gray">archived</span>{% endif %}
+        <span class="sub">{{ tour_dates(t) or 'No dates set' }}{% if t.notes %} · {{ t.notes | truncate(80) }}{% endif %}</span></td>
+      <td>{{ t.stops }}</td>
+      <td><a href="{{ url_for('leads.index', tour=t.id) }}">{{ t.leads }}</a></td>
+      <td>{% if t.no_email %}<a href="{{ url_for('leads.index', tour=t.id, email='missing') }}">{{ t.no_email }}</a>{% else %}0{% endif %}</td>
+      <td>{{ t.contacted }}</td>
+      <td>{{ t.replied }}</td>
+      <td>{% if t.booked %}<a href="{{ url_for('leads.index', tour=t.id, status='booked') }}"><strong>{{ t.booked }}</strong></a>{% else %}0{% endif %}</td>
+      <td class="nowrap small">
+        <a href="{{ url_for('tours.add_by_location', tour_id=t.id) }}">📍 Add by location</a> ·
+        <a href="{{ url_for('tours.edit', tour_id=t.id) }}">Edit</a> ·
+        <form class="inline-form" method="post" action="{{ url_for('tours.archive', tour_id=t.id) }}">{{ csrf_field() }}<button class="btn ghost small">{{ 'Restore' if t.archived else 'Archive' }}</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% else %}<p class="empty">No tours yet. <a href="{{ url_for('tours.new') }}">Create your first tour</a>, then add leads to it.</p>{% endif %}
+</div>
+{% if untoured %}<p class="small muted">{{ untoured }} lead{{ 's' if untoured != 1 }} {{ 'aren’t' if untoured != 1 else 'isn’t' }} on any tour yet. <a href="{{ url_for('leads.index', tour='none') }}">See them</a>, tick the ones you want and choose “Add to tour”.</p>{% endif %}
+<p class="small muted">How it works: create a tour, then on <a href="{{ url_for('sourcing.index') }}">Find leads</a> pick the tour when you search near each stop. Everything you add from that search joins the tour. You can also add existing leads from the <a href="{{ url_for('leads.index') }}">Leads</a> list.</p>
+{% endblock %}

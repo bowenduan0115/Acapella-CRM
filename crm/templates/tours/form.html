@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit tour' if tour.id else 'New tour' }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ 'Edit “' ~ tour.name ~ '”' if tour.id else 'New tour' }}</h1></div></div>
+<form class="panel" method="post" style="max-width:640px">
+  {{ csrf_field() }}
+  <div class="field"><label>Name</label><input type="text" name="name" required value="{{ tour.name or '' }}" placeholder="e.g. Spring 2027 — New England"></div>
+  <div class="row">
+    <div class="field"><label>Starts <span class="muted">(optional)</span></label><input type="date" name="start_date" value="{{ tour.start_date or '' }}"></div>
+    <div class="field"><label>Ends <span class="muted">(optional)</span></label><input type="date" name="end_date" value="{{ tour.end_date or '' }}"></div>
+  </div>
+  <div class="field"><label>Notes <span class="muted">(optional)</span></label><textarea name="notes" rows="4" placeholder="Stops, where you're staying, who's organizing…">{{ tour.notes or '' }}</textarea></div>
+  <button class="btn">{{ 'Save tour' if tour.id else 'Create tour' }}</button>
+  <a class="btn ghost" href="{{ url_for('leads.index', tour=tour.id) if tour.id else url_for('tours.index') }}">Cancel</a>
+</form>
+{% if tour.id %}
+<form method="post" action="{{ url_for('tours.delete', tour_id=tour.id) }}">
+  {{ csrf_field() }}
+  <button class="btn danger small" data-confirm="Delete the tour “{{ tour.name }}”? Its leads stay in the CRM; they're just no longer grouped under this tour.">Delete tour</button>
+</form>
+{% endif %}
+{% endblock %}

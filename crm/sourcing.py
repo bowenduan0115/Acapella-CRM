@@ -13,6 +13,8 @@ browse https://wiki.openstreetmap.org/wiki/Map_features to find them.
 import json
 import math
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from flask import current_app
@@ -84,18 +86,28 @@ def build_overpass_query(lat, lon, radius_miles, categories):
     return f"[out:json][timeout:120];({''.join(parts)});out center tags;"
 
 
-def overpass(query_text):
-    try:
-        resp = requests.post(
-            current_app.config["OVERPASS_URL"],
-            data={"data": query_text},
-            headers={"User-Agent": _user_agent()},
-            timeout=180,
-        )
-    except requests.RequestException as exc:
-        raise SourcingError(f"Couldn't reach the map service: {exc}") from exc
-    if resp.status_code in (429, 504):
-        raise SourcingError("The free map service is busy right now. Wait a minute and try again, or use a smaller radius.")
+def overpass(query_text, retries=2, wait_seconds=5):
+    """Ask the map service; temporary errors (busy, 502/503/504, dropped connection) are retried."""
+    for attempt in range(retries + 1):
+        last = attempt == retries
+        try:
+            resp = requests.post(
+                current_app.config["OVERPASS_URL"],
+                data={"data": query_text},
+                headers={"User-Agent": _user_agent()},
+                timeout=180,
+            )
+        except requests.RequestException as exc:
+            if last:
+                raise SourcingError(f"Couldn't reach the map service: {exc}") from exc
+            time.sleep(wait_seconds * (attempt + 1))
+            continue
+        if resp.status_code in (429, 502, 503, 504):
+            if last:
+                raise SourcingError("The free map service is busy right now. Wait a minute and try again, or use a smaller radius.")
+            time.sleep(wait_seconds * (attempt + 1))
+            continue
+        break
     if resp.status_code != 200:
         raise SourcingError(f"Map service error ({resp.status_code}).")
     try:
@@ -183,10 +195,11 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
     return kept
 
 
-def create_search(location, radius_miles, categories, user_id):
+def create_search(location, radius_miles, categories, user_id, tour_id=None):
     return execute(
-        "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at) VALUES (?, ?, ?, ?, ?)",
-        (location, radius_miles, json.dumps(categories), user_id, now_iso()),
+        "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at, tour_id) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (location, radius_miles, json.dumps(categories), user_id, now_iso(), tour_id),
     )
 
 
@@ -212,16 +225,57 @@ def run_search(search_id):
                     existing["id"] if existing else None,
                 ),
             )
-        conn.execute(
-            "UPDATE searches SET status = 'done', result_count = ?, finished_at = ? WHERE id = ?",
-            (len(places), now_iso(), search_id),
-        )
+        conn.execute("UPDATE searches SET status = 'finding_emails', result_count = ? WHERE id = ?", (len(places), search_id))
         conn.commit()
     except Exception as exc:  # store any failure so the page can show it
         message = str(exc) if isinstance(exc, SourcingError) else f"Unexpected error: {exc}"
         execute("UPDATE searches SET status = 'error', error = ?, finished_at = ? WHERE id = ?", (message, now_iso(), search_id))
         if not isinstance(exc, SourcingError):
             current_app.logger.exception("Search %s failed", search_id)
+        return
+    try:
+        find_result_emails(search_id)
+    except Exception:  # the places were found; a lookup problem shouldn't hide them
+        current_app.logger.exception("Email lookup for search %s failed", search_id)
+    execute("UPDATE searches SET status = 'done', finished_at = ? WHERE id = ?", (now_iso(), search_id))
+
+
+def find_result_emails(search_id):
+    """Second half of a search: read each place's website for contacts, several sites at a time,
+    so the results page shows emails before anyone decides what to add."""
+    from . import enrich
+
+    # Places already in the CRM whose website was checked before: show what was found then.
+    execute(
+        "UPDATE search_results SET lookup_status = 'done', "
+        "email_candidates = (SELECT COALESCE(l.email_candidates, '[]') FROM leads l WHERE l.id = search_results.lead_id) "
+        "WHERE search_id = ? AND lead_id IN (SELECT id FROM leads WHERE email_candidates IS NOT NULL "
+        "OR email_status != 'missing')", (search_id,))
+    execute(
+        "UPDATE search_results SET lookup_status = 'pending' WHERE search_id = ? AND lookup_status IS NULL "
+        "AND website IS NOT NULL AND website != ''", (search_id,))
+    execute("UPDATE search_results SET lookup_status = 'done' WHERE search_id = ? AND lookup_status IS NULL "
+            "AND (website IS NULL OR website = '')", (search_id,))
+    rows = query("SELECT id, website, category FROM search_results WHERE search_id = ? AND lookup_status = 'pending' "
+                 "ORDER BY distance_miles", (search_id,))
+    execute("UPDATE searches SET emails_total = ?, emails_checked = 0 WHERE id = ?", (len(rows), search_id))
+    if not rows:
+        return
+    agent = enrich.user_agent()
+    workers = max(1, current_app.config.get("EMAIL_LOOKUP_WORKERS", 8))
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="crm-email") as pool:
+        futures = {pool.submit(enrich.lookup, r["website"], r["category"], agent): r["id"] for r in rows}
+        for future in as_completed(futures):
+            result_id = futures[future]
+            candidates = future.result()
+            execute("UPDATE search_results SET lookup_status = 'done', email_candidates = ? WHERE id = ?",
+                    (json.dumps(candidates), result_id), commit=False)
+            execute("UPDATE searches SET emails_checked = emails_checked + 1 WHERE id = ?", (search_id,))
+            # Added to the CRM while we were still looking? Give the lead what we found.
+            lead = query("SELECT l.id, l.email_candidates FROM search_results r JOIN leads l ON l.id = r.lead_id "
+                         "WHERE r.id = ?", (result_id,), one=True)
+            if lead and lead["email_candidates"] is None:
+                enrich.apply_candidates(lead["id"], candidates, user_id=None)
 
 
 def import_results(search_id, result_ids, user_id, owner_id=None):
@@ -236,6 +290,7 @@ def import_results(search_id, result_ids, user_id, owner_id=None):
     )
     conn = get_db()
     created = []
+    looked_up = []
     for r in rows:
         if r["lead_id"]:
             continue
@@ -256,6 +311,8 @@ def import_results(search_id, result_ids, user_id, owner_id=None):
         )
         lead_id = cur.lastrowid
         conn.execute("UPDATE search_results SET lead_id = ? WHERE id = ?", (lead_id, r["id"]))
+        if r["lookup_status"] == "done":
+            looked_up.append((lead_id, json.loads(r["email_candidates"] or "[]")))
         activity.log(
             lead_id,
             "created",
@@ -266,4 +323,9 @@ def import_results(search_id, result_ids, user_id, owner_id=None):
         )
         created.append(lead_id)
     conn.commit()
+    # The search already read their websites: copy over the contacts it found.
+    from .enrich import apply_candidates
+
+    for lead_id, candidates in looked_up:
+        apply_candidates(lead_id, candidates, user_id=user_id)
     return created

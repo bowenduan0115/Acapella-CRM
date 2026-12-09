@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge with context %}
+{% block title %}Add leads by location · {{ tour.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="small muted mb0"><a href="{{ url_for('leads.index', tour=tour.id) }}">← {{ tour.name }}</a></p>
+    <h1>Add leads by location</h1>
+    <p class="muted mb0">Put every lead in an area on <strong>{{ tour.name }}</strong> at once. You'll see the list before anything is added.</p></div>
+</div>
+
+<form class="panel" method="get">
+  <input type="hidden" name="preview" value="1">
+  <div class="field">
+    <label>Which leads?</label>
+    <div class="checks" style="flex-direction:column;align-items:flex-start;gap:.6rem">
+      <label><input type="radio" name="mode" value="near" {{ 'checked' if args.mode == 'near' }}> <strong>Near a place</strong> <span class="muted">(most reliable: uses map coordinates, so it also catches leads with no city on file)</span></label>
+      <div class="row" style="width:100%;padding-left:1.5rem">
+        <div class="field" style="flex:3"><input type="text" name="place" value="{{ args.place }}" placeholder="City, address or ZIP, e.g. New Haven, CT"></div>
+        <div class="field" style="flex:1"><input type="number" name="miles" min="0.5" max="200" step="0.5" value="{{ '%g' % args.miles }}" title="Miles"></div>
+        <div class="field" style="flex:0 0 auto;align-self:center">miles</div>
+      </div>
+      <label><input type="radio" name="mode" value="search" {{ 'checked' if args.mode == 'search' }}> <strong>From one of your searches</strong></label>
+      <div class="row" style="width:100%;padding-left:1.5rem">
+        <div class="field"><select name="search_id"><option value="">Choose a search…</option>
+          {% for s in searches %}<option value="{{ s.id }}" {{ 'selected' if args.search_id == s.id }}>{{ s.location_query }} · {{ '%g' % s.radius_miles }} mi · {{ s.leads }} lead{{ 's' if s.leads != 1 }} · {{ s.created_at | localdate }}</option>{% endfor %}</select></div>
+      </div>
+      <label><input type="radio" name="mode" value="place" {{ 'checked' if args.mode == 'place' }}> <strong>By city or state</strong> <span class="muted">(only matches leads whose address includes it)</span></label>
+      <div class="row" style="width:100%;padding-left:1.5rem">
+        <div class="field" style="flex:2"><input type="text" name="city" value="{{ args.city }}" placeholder="City (optional), e.g. Hamden"></div>
+        <div class="field" style="flex:1"><input type="text" name="state" value="{{ args.state }}" placeholder="State, e.g. CT or Connecticut"></div>
+      </div>
+    </div>
+  </div>
+  <label class="inline small"><input type="checkbox" name="only_untoured" value="1" {{ 'checked' if args.only_untoured }}> Only leads that aren't on any tour yet</label>
+  <div class="mt"><button class="btn secondary">Preview</button></div>
+</form>
+
+{% if leads is not none %}
+<form class="panel tight" method="post">
+  {{ csrf_field() }}
+  {% for k in ('mode', 'place', 'miles', 'search_id', 'city', 'state') %}<input type="hidden" name="{{ k }}" value="{{ args[k] if args[k] is not none else '' }}">{% endfor %}
+  {% if args.only_untoured %}<input type="hidden" name="only_untoured" value="1">{% endif %}
+  {% set new_count = leads | rejectattr('id', 'in', on_tour) | list | length %}
+  <div class="bulkbar">
+    <strong>{{ leads | length }} lead{{ 's' if leads | length != 1 }} match{{ 'es' if leads | length == 1 }}</strong>
+    <span class="small muted">{% if info.center %}within {{ '%g' % args.miles }} mi of {{ info.center }}{% endif %}{% if leads and new_count < leads | length %} · {{ leads | length - new_count }} already on this tour{% endif %}</span>
+    <span style="flex:1"></span>
+    {% if new_count %}<button class="btn small">Add {{ new_count }} to “{{ tour.name }}”</button>{% endif %}
+  </div>
+  {% if info.unplaced %}<p class="small muted" style="padding:0 1.25rem">{{ info.unplaced }} lead{{ 's' if info.unplaced != 1 }} {{ 'have' if info.unplaced != 1 else 'has' }} no {{ 'map location' if args.mode == 'near' else 'city/state' }} on file, so {{ 'they' if info.unplaced != 1 else 'it' }} can't be matched this way{% if args.mode == 'place' %}. Try “Near a place” to catch them{% endif %}.</p>{% endif %}
+  {% if leads %}
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Lead</th>{% if info.distances %}<th>Distance</th>{% endif %}<th>Status</th><th></th></tr></thead>
+    {% for l in leads %}
+    <tr class="{{ 'dim' if l.id in on_tour }}">
+      <td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+        <span class="sub">{{ category_label(l.category) }}{% if l.city or l.state %} · {{ [l.city, l.state] | select | join(', ') }}{% endif %}</span></td>
+      {% if info.distances %}<td class="nowrap small">{{ info.distances[l.id] }} mi</td>{% endif %}
+      <td>{{ status_badge(l.status) }}</td>
+      <td class="small muted">{{ 'Already on this tour' if l.id in on_tour }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% else %}<p class="empty">No leads match. Try a bigger distance, or add places from a <a href="{{ url_for('sourcing.index', tour=tour.id) }}">new search</a>.</p>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

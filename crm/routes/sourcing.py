@@ -1,14 +1,15 @@
 """Find leads: search the map near a location and add results to the pipeline."""
 import json
 
-from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, url_for
 
 from ..auth import active_users, login_required
-from ..db import query
+from ..db import query, scalar
 from ..enrich import enrich_many
 from ..jobs import submit
 from ..settings_store import get_setting
 from ..sourcing import SEARCHABLE_CATEGORIES, create_search, import_results, run_search
+from ..tours import add_leads, all_tours, get_tour, parse_tour_id
 
 bp = Blueprint("sourcing", __name__, url_prefix="/find")
 
@@ -31,15 +32,18 @@ def index():
         elif not 0.5 <= radius <= max_radius:
             flash(f"Radius must be between 0.5 and {max_radius} miles.", "error")
         else:
-            search_id = create_search(location, radius, categories, g.user["id"])
+            search_id = create_search(location, radius, categories, g.user["id"], parse_tour_id(request.form.get("tour_id")))
             submit(run_search, search_id)
             return redirect(url_for("sourcing.results", search_id=search_id))
     searches = query(
-        "SELECT s.*, u.name AS user_name, (SELECT COUNT(*) FROM search_results r WHERE r.search_id = s.id AND r.lead_id IS NOT NULL) AS added "
-        "FROM searches s LEFT JOIN users u ON u.id = s.created_by ORDER BY s.created_at DESC LIMIT 50"
+        "SELECT s.*, u.name AS user_name, t.name AS tour_name, "
+        "(SELECT COUNT(*) FROM search_results r WHERE r.search_id = s.id AND r.lead_id IS NOT NULL) AS added "
+        "FROM searches s LEFT JOIN users u ON u.id = s.created_by LEFT JOIN tours t ON t.id = s.tour_id "
+        "ORDER BY s.created_at DESC LIMIT 50"
     )
     return render_template(
         "sourcing/index.html", categories=SEARCHABLE_CATEGORIES, searches=searches,
+        tours=all_tours(), chosen_tour=request.form.get("tour_id") or request.args.get("tour") or "",
         home_base=get_setting("home_base") or "", max_radius=current_app.config["MAX_RADIUS_MILES"],
     )
 
@@ -60,17 +64,30 @@ def results(search_id):
         args.append(category)
     if show == "new":
         sql += " AND lead_id IS NULL"
+    elif show == "email":
+        sql += " AND ((email IS NOT NULL AND email != '') OR (email_candidates IS NOT NULL AND email_candidates != '[]'))"
     rows = query(sql + " ORDER BY distance_miles", args)
     counts = {r["category"]: r["n"] for r in query(
         "SELECT category, COUNT(*) AS n FROM search_results WHERE search_id = ? GROUP BY category", (search_id,))}
     stats = query(
         "SELECT COUNT(*) AS total, SUM(lead_id IS NOT NULL) AS added, SUM(website IS NOT NULL) AS with_site, "
-        "SUM(email IS NOT NULL) AS with_email FROM search_results WHERE search_id = ?", (search_id,), one=True)
+        "SUM(email IS NOT NULL OR (email_candidates IS NOT NULL AND email_candidates != '[]')) AS with_email, "
+        "SUM(email_candidates LIKE '%\"match\": \"best\"%') AS best_matches "
+        "FROM search_results WHERE search_id = ?", (search_id,), one=True)
     return render_template(
         "sourcing/results.html", search=search, results=rows, counts=counts, stats=stats,
         searched_categories=json.loads(search["categories"]), category=category, show=show,
-        users=active_users(),
+        users=active_users(), tours=all_tours(), search_tour=get_tour(search["tour_id"]),
     )
+
+
+@bp.route("/<int:search_id>/progress")
+@login_required
+def progress(search_id):
+    search = query("SELECT status, emails_total, emails_checked FROM searches WHERE id = ?", (search_id,), one=True)
+    if search is None:
+        abort(404)
+    return jsonify(status=search["status"], total=search["emails_total"], checked=search["emails_checked"])
 
 
 @bp.route("/<int:search_id>/import", methods=["POST"])
@@ -83,14 +100,33 @@ def import_selected(search_id):
     owner = request.form.get("owner_id")
     owner_id = g.user["id"] if owner == "me" else (int(owner) if owner and owner.isdigit() else None)
     created = import_results(search_id, ids, g.user["id"], owner_id)
+    tour = get_tour(parse_tour_id(request.form.get("tour_id")))
+    if tour and ids:
+        # Everything selected joins the tour, including places that were already in the CRM.
+        lead_ids = [r["lead_id"] for r in query(
+            f"SELECT lead_id FROM search_results WHERE search_id = ? AND lead_id IS NOT NULL AND id IN ({','.join('?' * len(ids))})",
+            (search_id, *ids))]
+        on_tour = add_leads(lead_ids, tour["id"], user_id=g.user["id"])
+        if not created:
+            flash(f"Added {on_tour} lead{'s' if on_tour != 1 else ''} already in the CRM to “{tour['name']}”."
+                  if on_tour else f"Those places are already on “{tour['name']}”.", "success" if on_tour else "error")
+            return redirect(url_for("leads.index", tour=tour["id"]))
     if not created:
         flash("Nothing new to add. Select places that aren't already in the CRM.", "error")
         return redirect(url_for("sourcing.results", search_id=search_id))
-    if request.form.get("find_emails"):
-        needs = [r["id"] for r in query(
-            f"SELECT id FROM leads WHERE id IN ({','.join('?' * len(created))}) AND (email IS NULL OR email = '')", created)]
-        if needs:
-            submit(enrich_many, needs, user_id=g.user["id"])
-    flash(f"Added {len(created)} lead{'s' if len(created) != 1 else ''} to the pipeline"
-          + (" and started looking for their emails (takes a few minutes)." if request.form.get("find_emails") else "."), "success")
+    # Searches from before email lookup was built in (or not finished yet) get looked up now.
+    needs = [r["lead_id"] for r in query(
+        f"SELECT lead_id FROM search_results WHERE search_id = ? AND lookup_status IS NULL "
+        f"AND lead_id IN ({','.join('?' * len(created))})", (search_id, *created))]
+    if needs:
+        submit(enrich_many, needs, user_id=g.user["id"])
+    pending = scalar(f"SELECT COUNT(*) FROM search_results WHERE search_id = ? AND lookup_status = 'pending' "
+                     f"AND lead_id IN ({','.join('?' * len(created))})", (search_id, *created))
+    flash(f"Added {len(created)} lead{'s' if len(created) != 1 else ''} to "
+          + (f"the tour “{tour['name']}”" if tour else "the pipeline")
+          + (" and started looking for their emails (takes a few minutes)." if needs else
+             f". Emails for {pending} of them are still being looked up and will appear on their own." if pending else "."),
+          "success")
+    if tour:
+        return redirect(url_for("leads.index", tour=tour["id"], search_id=search_id, sort="name"))
     return redirect(url_for("leads.index", search_id=search_id, sort="name"))

@@ -49,3 +49,11 @@ def make_lead(client, **fields):
     resp = client.post("/leads/new", data=data)
     assert resp.status_code == 302
     return int(resp.location.rstrip("/").split("/")[-1])
+
+
+@pytest.fixture(autouse=True)
+def no_real_websites(monkeypatch):
+    """Tests never fetch real venue websites (searches now look up emails automatically)."""
+    from crm import enrich
+
+    monkeypatch.setattr(enrich._Fetcher, "get", lambda self, url: None)

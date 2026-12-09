@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, email_badge, activity_item with context %}
+{% from "_macros.html" import status_badge, email_badge, activity_item, tour_dates, tour_tag with context %}
 {% block title %}{{ lead.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -118,7 +118,7 @@
       </form>
       {% endif %}
       {% if candidates | length > 1 or (candidates and candidates[0].email != lead.email) %}
-      <div class="mt small"><strong>Other addresses found on their site:</strong>
+      <div class="mt small" id="contacts"><strong>Other people found on their site</strong> <span class="muted">(switch any time; the lead keeps one main email)</span>
         {% for c in candidates if c.email != lead.email %}
         <form class="inline-form" method="post" action="{{ url_for('leads.use_email', lead_id=lead.id) }}">{{ csrf_field() }}<input type="hidden" name="email" value="{{ c.email }}">
           <div>{{ c.email }}{% if c.name or c.role %} <span class="muted">· {{ [c.name, c.role] | select | join(', ') }}</span>{% endif %}
@@ -127,6 +127,25 @@
         {% endfor %}
       </div>
       {% endif %}
+    </div>
+
+    <div class="panel">
+      <h2>Tours</h2>
+      {% for t in lead_tour_list %}
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap;margin-bottom:.4rem">
+        <div style="flex:1">{{ tour_tag(t) }}{% if tour_dates(t) %} <span class="small muted">{{ tour_dates(t) }}</span>{% endif %}</div>
+        <form class="inline-form" method="post" action="{{ url_for('leads.remove_tour', lead_id=lead.id, tour_id=t.id) }}" style="flex:0">{{ csrf_field() }}<button class="btn ghost small">Remove</button></form>
+      </div>
+      {% else %}<p class="small muted">Not on a tour yet.</p>{% endfor %}
+      {% set on = lead_tour_list | map(attribute='id') | list %}
+      {% set available = tours | rejectattr('id', 'in', on) | list %}
+      {% if available %}
+      <form method="post" action="{{ url_for('leads.add_tour', lead_id=lead.id) }}" class="row mt" style="gap:.4rem">
+        {{ csrf_field() }}
+        <select name="tour_id" style="flex:1">{% for t in available %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
+        <button class="btn secondary small" style="flex:0">Add</button>
+      </form>
+      {% elif not tours %}<p class="small muted mb0"><a href="{{ url_for('tours.new') }}">Create a tour</a> to group leads by trip.</p>{% endif %}
     </div>
 
     <div class="panel">

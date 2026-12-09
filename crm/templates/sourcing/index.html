@@ -8,6 +8,10 @@
   <div class="row">
     <div class="field" style="flex:3"><label>Search around</label><input type="text" name="location" required value="{{ request.form.location or home_base }}" placeholder="City, address, or ZIP — e.g. Baltimore, MD"></div>
     <div class="field" style="flex:1"><label>Radius (miles)</label><input type="number" name="radius" min="0.5" max="{{ max_radius }}" step="0.5" value="{{ request.form.radius or 10 }}"></div>
+    <div class="field" style="flex:2"><label>For tour <span class="muted">(optional)</span></label>
+      <select name="tour_id"><option value="">No tour</option>
+        {% for t in tours %}<option value="{{ t.id }}" {{ 'selected' if chosen_tour == t.id|string }}>{{ t.name }}</option>{% endfor %}</select>
+      <div class="hint">{% if tours %}Places you add from this search join the tour.{% else %}<a href="{{ url_for('tours.new') }}">Create a tour</a> to group leads by trip.{% endif %}</div></div>
   </div>
   <div class="field">
     <label>Types of venues</label>
@@ -29,7 +33,7 @@
     <thead><tr><th>Where</th><th>Types</th><th>Found</th><th>Added</th><th>By</th><th>When</th></tr></thead>
     {% for s in searches %}
     <tr>
-      <td><a href="{{ url_for('sourcing.results', search_id=s.id) }}"><strong>{{ s.location_query }}</strong></a><span class="sub">within {{ '%g' % s.radius_miles }} mi</span></td>
+      <td><a href="{{ url_for('sourcing.results', search_id=s.id) }}"><strong>{{ s.location_query }}</strong></a><span class="sub">within {{ '%g' % s.radius_miles }} mi{% if s.tour_name %} · 🗺 {{ s.tour_name }}{% endif %}</span></td>
       <td class="small">{% for c in s.categories | fromjson %}{{ categories.get(c, c) }}{{ ', ' if not loop.last }}{% endfor %}</td>
       <td>{% if s.status == 'done' %}{{ s.result_count }}{% elif s.status == 'error' %}<span class="badge red">error</span>{% else %}<span class="spinner"></span>{% endif %}</td>
       <td>{{ s.added }}</td>

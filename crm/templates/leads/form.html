@@ -29,6 +29,10 @@
       {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if lead.owner_id|string == u.id|string }}>{{ u.name }}</option>{% endfor %}</select></div>
     <div class="field"><label>Follow-up reminder</label><input type="date" name="next_follow_up" value="{{ lead.next_follow_up or '' }}"></div>
   </div>
+  {% if not lead.id and tours %}
+  <div class="field"><label>Tour <span class="muted">(optional)</span></label><select name="tour_id"><option value="">No tour</option>
+    {% for t in tours %}<option value="{{ t.id }}" {{ 'selected' if lead.tour_id|string == t.id|string }}>{{ t.name }}</option>{% endfor %}</select></div>
+  {% endif %}
   {% if not lead.id %}
   <div class="field"><label>Note (optional)</label><textarea name="note" placeholder="How did you hear about them? Any context?">{{ lead.note or '' }}</textarea></div>
   {% endif %}

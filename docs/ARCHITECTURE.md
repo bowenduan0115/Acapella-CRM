@@ -23,8 +23,9 @@ Slow, one-off tasks (a map search, looking up emails on 50 websites) run in a sm
 |---|---|
 | `users` | Members: name, email, password hash, role (`admin`/`member`), active flag |
 | `settings` | Key/value group settings edited on the Settings page |
-| `searches` / `search_results` | Every map search and what it found (`lead_id` is set once a result becomes a lead) |
+| `searches` / `search_results` | Every map search and what it found (`lead_id` is set once a result becomes a lead). A search runs in two phases (`status`: `running` → `finding_emails` → `done`): the map query, then a website lookup per result (`lookup_status`, `email_candidates`; progress in `emails_checked`/`emails_total`), run in parallel by `sourcing.find_result_emails` with `EMAIL_LOOKUP_WORKERS` threads |
 | `leads` | Venues: contact info, pipeline `status`, `owner_id`, `email_status`, `opted_out`, reminder date |
+| `tours` / `lead_tours` | Trips (name, dates, notes, `archived`) and which leads are on each (a lead can be on several). `searches.tour_id` marks a search made for a tour stop |
 | `campaigns` / `campaign_steps` | Email sequences; each step has `delay_days`, `subject` (blank = reply in thread), `body` |
 | `enrollments` | A lead's progress through a campaign: `steps_sent`, `next_send_at`, `status`, `stop_reason` |
 | `messages` | Every email in or out, with Message-ID headers used for threading and matching replies |
