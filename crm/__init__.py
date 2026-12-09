@@ -22,9 +22,9 @@ def create_app(test_config=None):
     csrf.init_app(app)
     _register_template_helpers(app)
 
-    from .routes import auth, calls, campaigns, dashboard, gigs, leads, public, settings, sourcing, tours
+    from .routes import auth, calls, campaigns, dashboard, gigs, leads, outbox, public, settings, sourcing, tours
 
-    for module in (auth, dashboard, leads, calls, tours, gigs, sourcing, campaigns, settings, public):
+    for module in (auth, dashboard, leads, calls, tours, gigs, sourcing, campaigns, outbox, settings, public):
         app.register_blueprint(module.bp)
 
     from . import jobs
@@ -149,10 +149,12 @@ def _register_template_helpers(app):
 
         try:
             group_name = get_setting("group_name")
+            sending_paused = get_setting("sending_paused") == "1"
         except Exception:
-            group_name = "A Cappella CRM"
+            group_name, sending_paused = "A Cappella CRM", False
         return {
             "group_name": group_name,
+            "sending_paused": sending_paused,
             "LEAD_STATUSES": constants.LEAD_STATUSES,
             "LEAD_CATEGORIES": constants.LEAD_CATEGORIES,
             "EMAIL_STATUSES": constants.EMAIL_STATUSES,

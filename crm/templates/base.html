@@ -20,7 +20,7 @@
       <a href="{{ url_for('leads.index') }}" class="{{ 'active' if ep.startswith('leads.') or ep.startswith('sourcing.') }}">☰ Venues</a>
       <a href="{{ url_for('calls.index') }}" class="{{ 'active' if ep.startswith('calls.') }}">☎ Call list</a>
       <a href="{{ url_for('gigs.index') }}" class="{{ 'active' if ep.startswith('gigs.') }}">🎤 Gigs</a>
-      <a href="{{ url_for('campaigns.index') }}" class="{{ 'active' if ep.startswith('campaigns.') }}">✉ Emails</a>
+      <a href="{{ url_for('campaigns.index') }}" class="{{ 'active' if ep.startswith('campaigns.') or ep.startswith('outbox.') }}">✉ Emails</a>
       {% if g.user.role == 'admin' %}
       <a href="{{ url_for('settings.general') }}" class="{{ 'active' if ep.startswith('settings.') }}">⚙ Settings</a>
       {% endif %}
@@ -34,6 +34,9 @@
   <main>
     {% if DRY_RUN %}
     <div class="banner"><strong>Dry-run mode:</strong> emails are recorded in the CRM but not actually sent. Connect the group email account to start sending{% if g.user.role == 'admin' %} (<a href="{{ url_for('settings.email') }}">how</a>){% endif %}.</div>
+    {% endif %}
+    {% if sending_paused and request.endpoint != 'outbox.index' %}
+    <div class="banner"><strong>⏸ All email sending is paused.</strong> <a href="{{ url_for('outbox.index') }}">Scheduled emails</a> to review and resume.</div>
     {% endif %}
     {% for category, message in get_flashed_messages(with_categories=true) %}
       <div class="flash {{ category }}">{{ message }}</div>

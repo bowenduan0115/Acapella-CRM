@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Scheduled emails{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Scheduled emails</h1>
+    <p class="muted mb0">Everything still to go out, by batch. Emails go out on workday mornings in each venue's time zone ({{ settings.send_window_start }}:00), a few at a time, up to {{ settings.daily_send_limit }} a day. Cancel anything that looks wrong.</p></div>
+  <div class="actions">
+    <a class="btn ghost" href="{{ url_for('campaigns.index') }}">Email sequences</a>
+    <form class="inline-form" method="post" action="{{ url_for('outbox.pause') }}">{{ csrf_field() }}
+      <input type="hidden" name="paused" value="{{ '0' if paused else '1' }}">
+      {% if paused %}<button class="btn">▶ Resume sending</button>{% else %}<button class="btn danger" data-confirm="Pause all sending? Nothing goes out until you resume.">⏸ Pause all sending</button>{% endif %}
+    </form>
+  </div>
+</div>
+
+{% if paused %}<div class="flash error">Sending is paused: nothing goes out until you press Resume.</div>{% endif %}
+{% if dry_run %}<div class="flash info">Practice mode is on (EMAIL_DRY_RUN): "sent" emails are only recorded in the CRM.</div>{% endif %}
+
+{% for grp in groups %}
+<div class="panel tight" id="batch-{{ grp.id }}">
+  <div class="panel-head" style="padding:1rem 1.25rem .5rem">
+    <div>
+      <h2 class="mb0">{{ grp['items'][0].campaign }}
+        <span class="muted">· {{ grp['items'] | length }} venue{{ 's' if grp['items'] | length != 1 }}</span></h2>
+      <p class="small muted mb0">
+        {% if grp.info %}Scheduled {{ grp.info.created_at | localtime }}{% if grp.info.by_name %} by {{ grp.info.by_name }}{% endif %}{% if grp.info.tour_name %} · tour {{ grp.info.tour_name }}{% endif %}{% else %}Started before batches existed{% endif %}
+        {% if grp.sent %} · {{ grp.sent }} email{{ 's' if grp.sent != 1 }} already sent{% endif %}
+        {% if grp.first_due %} · {{ grp.first_due }} first email{{ 's' if grp.first_due != 1 }} still to go{% endif %}</p>
+    </div>
+    {% if grp.id %}
+    <form class="inline-form" method="post" action="{{ url_for('outbox.cancel', batch_id=grp.id) }}">{{ csrf_field() }}
+      <button class="btn danger small" data-confirm="Cancel every email in this batch that hasn't gone out yet ({{ grp['items'] | length }} venues)?">✕ Cancel this batch</button></form>
+    {% endif %}
+  </div>
+  <table>
+    <thead><tr><th>Venue</th><th>To</th><th>Next email</th><th>When</th><th></th></tr></thead>
+    {% for e in grp['items'] %}
+    <tr class="{{ 'dim' if not e.campaign_active }}">
+      <td><a href="{{ url_for('leads.detail', lead_id=e.lead_id) }}"><strong>{{ e.venue }}</strong></a>{% if e.city %}<span class="sub">{{ e.city }}</span>{% endif %}</td>
+      <td class="small">{{ e.email }}{% if e.contact_name %}<span class="sub">{{ e.contact_name }}</span>{% endif %}</td>
+      <td class="small">{{ 'First email' if e.first else 'Follow-up %d of %d' % (e.steps_sent + 1, e.step_count) }}{% if not e.campaign_active %} <span class="badge gray">sequence paused</span>{% endif %}</td>
+      <td class="nowrap small">{{ e.when }}</td>
+      <td><form class="inline-form" method="post" action="{{ url_for('outbox.cancel_one', enrollment_id=e.id) }}">{{ csrf_field() }}<button class="btn ghost small" title="Send nothing more to this venue from this sequence">✕ Cancel</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="panel"><p class="empty mb0">Nothing scheduled. Start emailing from a tour's <strong>Reach out</strong> tab; you'll confirm before anything is scheduled.</p></div>
+{% endfor %}
+{% endblock %}

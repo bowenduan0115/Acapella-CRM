@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Schedule emails?{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Schedule {{ rows | length }} email{{ 's' if rows | length != 1 }}?</h1>
+    <p class="muted mb0">Sequence <strong>{{ campaign.name }}</strong>: {{ steps | length }} email{{ 's' if steps | length != 1 }}
+      (the first, then {{ steps | length - 1 }} follow-up{{ 's' if steps | length - 1 != 1 }} if there's no reply). Nothing is sent until you confirm.</p></div>
+</div>
+
+{% if dry_run %}<div class="flash info">Practice mode is on (EMAIL_DRY_RUN): emails are recorded in the CRM but not actually sent.</div>{% endif %}
+{% if paused %}<div class="flash error">Sending is paused. These will be scheduled, but nothing goes out until you resume on the Scheduled page.</div>{% endif %}
+
+{% if rows %}
+<div class="panel">
+  <h2>When</h2>
+  <p class="mb0">Each first email goes out on the next <strong>workday morning in the venue's own time zone</strong>
+    (weekends and holidays skipped): starting <strong>{{ rows[0].when }}</strong>.
+    {% if daily_limit and rows | length > daily_limit %}With your limit of {{ daily_limit }} emails a day, they'll go out over about {{ days_needed }} workdays.{% endif %}
+    Follow-ups go out on workday mornings too, and stop as soon as someone replies. You can cancel the whole batch, or any one venue, from the Scheduled page until then.</p>
+</div>
+
+{% if preview %}
+<div class="panel">
+  <h2>The first email <span class="muted small">(as {{ preview.venue }} will see it)</span></h2>
+  <p><strong>Subject:</strong> {{ preview.subject }}</p>
+  <pre class="email-preview">{{ preview.body }}</pre>
+  <p class="small muted mb0">Each venue gets its own name and contact filled in. <a href="{{ url_for('campaigns.edit', campaign_id=campaign.id) }}">Edit the emails</a></p>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('outbox.create') }}" class="panel tight">
+  {{ csrf_field() }}
+  <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+  <input type="hidden" name="back" value="{{ back }}">
+  {% if tour_id %}<input type="hidden" name="tour_id" value="{{ tour_id }}">{% endif %}
+  <div class="bulkbar" style="margin:0;border-bottom:1px solid var(--line)">
+    <label class="inline small"><input type="checkbox" data-select-all=".confirm-check" checked> All</label>
+    <strong class="small" data-selected-count=".confirm-check"></strong>
+    <button class="btn">✓ Schedule these emails</button>
+    <a class="btn ghost" href="{{ back }}">Cancel</a>
+  </div>
+  <table>
+    <thead><tr><th style="width:28px"></th><th>Venue</th><th>To</th><th>First email</th></tr></thead>
+    {% for r in rows %}
+    <tr>
+      <td><input type="checkbox" class="confirm-check" name="ids" value="{{ r.lead.id }}" checked></td>
+      <td><a href="{{ url_for('leads.detail', lead_id=r.lead.id) }}" target="_blank"><strong>{{ r.lead.name }}</strong></a><span class="sub">{{ category_label(r.lead.category) }}{% if r.lead.city %} · {{ r.lead.city }}{% endif %}</span></td>
+      <td>{{ r.lead.email }}{% if r.lead.contact_name %}<span class="sub">{{ [r.lead.contact_name, r.lead.contact_role] | select | join(', ') }}</span>{% endif %}</td>
+      <td class="nowrap small">{{ r.when }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</form>
+{% else %}
+<div class="panel"><p class="mb0">None of these venues can be emailed right now (see below). <a href="{{ back }}">Go back</a></p></div>
+{% endif %}
+
+{% if skipped %}
+<div class="panel">
+  <h2>Not included <span class="muted">({{ skipped | length }})</span></h2>
+  {% for name, reason in skipped %}<div class="small">{{ name }} <span class="muted">— {{ reason }}</span></div>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

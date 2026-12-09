@@ -53,6 +53,7 @@ ENROLLMENT_STOP_REASONS = {
     "status_changed": "lead moved past outreach",
     "no_email": "lead has no email",
     "campaign_deleted": "campaign deleted",
+    "cancelled": "cancelled before sending",
 }
 
 

@@ -402,7 +402,10 @@ def enroll(lead_id):
         flash(str(exc), "error")
         return redirect(url_for("leads.detail", lead_id=lead_id))
     if result["enrolled"]:
-        flash("Enrolled. The first email goes out at the next send window.", "success")
+        from ..outreach import fmt_when, venue_timezone
+        from ..settings_store import get_settings
+        when = fmt_when(result["first_send"][lead_id], venue_timezone(_get_lead(lead_id), get_settings()))
+        flash(f"Scheduled: the first email goes out {when}. Cancel it under Emails → Scheduled if anything's wrong.", "success")
     else:
         flash(f"Not enrolled: {result['skipped'][0][1]}.", "error")
     return redirect(url_for("leads.detail", lead_id=lead_id))
@@ -503,18 +506,9 @@ def bulk():
                       query(f"SELECT * FROM leads WHERE id IN ({','.join('?' * n)})", ids))
         flash(f"Updated {changed} lead{'s' if changed != 1 else ''}.", "success")
     elif action == "enroll":
-        try:
-            result = enroll_leads(ids, request.form.get("campaign_id", type=int), user_id=g.user["id"])
-        except ValueError as exc:
-            flash(str(exc), "error")
-            return redirect(back)
-        msg = f"Enrolled {len(result['enrolled'])} lead{'s' if len(result['enrolled']) != 1 else ''}."
-        if result["skipped"]:
-            reasons = {}
-            for _, reason in result["skipped"]:
-                reasons[reason] = reasons.get(reason, 0) + 1
-            msg += " Skipped " + ", ".join(f"{c} ({r})" for r, c in reasons.items()) + "."
-        flash(msg, "success" if result["enrolled"] else "error")
+        # Never schedule a batch straight away: show who gets what, and when, first.
+        from .outbox import confirm_page
+        return confirm_page(ids, request.form.get("campaign_id", type=int), back, request.form.get("tour_id", type=int))
     elif action in ("tour_add", "tour_remove"):
         tour = get_tour(parse_tour_id(request.form.get("tour_id")))
         if tour is None:

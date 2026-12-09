@@ -273,6 +273,27 @@ ALTER TABLE leads ADD COLUMN people TEXT;           -- JSON [{"name", "role", "l
 ALTER TABLE search_results ADD COLUMN people TEXT;
 """
 
+# Emails are scheduled in batches (one per "Start emailing"), so a batch can be cancelled
+# at once. Venues get a budget tier ("high" = likely to have money for performers, "low" =
+# unlikely) with the reasons, and searches/stops can keep only high-end venues.
+MIGRATION_7 = """
+CREATE TABLE email_batches (
+    id INTEGER PRIMARY KEY,
+    campaign_id INTEGER REFERENCES campaigns(id) ON DELETE SET NULL,
+    tour_id INTEGER REFERENCES tours(id) ON DELETE SET NULL,
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    cancelled_at TEXT
+);
+ALTER TABLE enrollments ADD COLUMN batch_id INTEGER REFERENCES email_batches(id) ON DELETE SET NULL;
+ALTER TABLE leads ADD COLUMN tier TEXT;                -- 'high' | 'low' | NULL
+ALTER TABLE leads ADD COLUMN tier_reasons TEXT;        -- JSON [{"label", "points", "source": "map"|"site"}]
+ALTER TABLE search_results ADD COLUMN tier TEXT;
+ALTER TABLE search_results ADD COLUMN tier_reasons TEXT;
+ALTER TABLE searches ADD COLUMN high_end INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tour_stops ADD COLUMN high_end INTEGER NOT NULL DEFAULT 0;
+"""
+
 # Append new migrations here: (version_number, sql). Never edit old ones.
 MIGRATIONS = [
     (1, MIGRATION_1),
@@ -281,6 +302,7 @@ MIGRATIONS = [
     (4, MIGRATION_4),
     (5, MIGRATION_5),
     (6, MIGRATION_6),
+    (7, MIGRATION_7),
 ]
 
 

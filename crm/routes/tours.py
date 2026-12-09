@@ -191,6 +191,8 @@ def _tour_venues(tour_id):
     return query(
         "SELECT l.*, lt.stop_id, u.name AS owner_name, "
         "(SELECT COUNT(*) FROM enrollments e WHERE e.lead_id = l.id AND e.status = 'active') AS emailing, "
+        "(SELECT MIN(e.next_send_at) FROM enrollments e WHERE e.lead_id = l.id AND e.status = 'active' "
+        "AND e.steps_sent = 0) AS first_email_at, "
         "(SELECT MIN(gg.gig_date) FROM gigs gg WHERE gg.lead_id = l.id AND gg.tour_id = lt.tour_id) AS gig_date "
         "FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id LEFT JOIN users u ON u.id = l.owner_id "
         "WHERE lt.tour_id = ? ORDER BY l.name COLLATE NOCASE", (tour_id,))

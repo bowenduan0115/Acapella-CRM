@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Emails</h1><p class="muted mb0">Each email sequence is a first email plus automatic follow-ups ("bumps"). It stops as soon as the venue replies. Write one per kind of venue.</p></div>
-  <div class="actions"><a class="btn" href="{{ url_for('campaigns.new') }}">＋ New email sequence</a></div>
+  <div class="actions"><a class="btn secondary" href="{{ url_for('outbox.index') }}">🕒 Scheduled{% if scheduled_count %} ({{ scheduled_count }}){% endif %}</a><a class="btn" href="{{ url_for('campaigns.new') }}">＋ New email sequence</a></div>
 </div>
 <div class="panel tight">
   {% if campaigns %}
@@ -20,5 +20,5 @@
   </table>
   {% else %}<p class="empty">No email sequences yet. <a href="{{ url_for('campaigns.new') }}">Write one</a>.</p>{% endif %}
 </div>
-<p class="small muted">To send one: open a tour's <strong>Reach out</strong> tab and press “Start emailing” (or tick venues on the <a href="{{ url_for('leads.index') }}">Venues</a> list and choose “Start an email sequence”). Emails go out during the sending window set in Settings, a few at a time, and follow-ups stop as soon as someone replies.</p>
+<p class="small muted">To send one: open a tour's <strong>Reach out</strong> tab and press “Start emailing” (or tick venues on the <a href="{{ url_for('leads.index') }}">Venues</a> list and choose “Start an email sequence”). You'll see who gets what before anything is scheduled. Emails go out on workday mornings in each venue's time zone, a few at a time, and follow-ups stop as soon as someone replies. Cancel batches or single venues under <a href="{{ url_for('outbox.index') }}">Scheduled</a>.</p>
 {% endblock %}

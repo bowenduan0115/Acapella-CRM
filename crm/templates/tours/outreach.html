@@ -7,6 +7,7 @@
   <form method="post" action="{{ url_for('leads.bulk') }}" class="small" style="margin:.4rem 0">
     {{ csrf_field() }}<input type="hidden" name="action" value="find_emails">
     <input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}">
+    <input type="hidden" name="tour_id" value="{{ tour.id }}">
     {% for l in with_site %}<input type="hidden" name="ids" value="{{ l.id }}">{% endfor %}
     <button class="linkish">🔍 Check their {{ with_site|length }} website{{ 's' if with_site|length != 1 }} for emails again</button>
     <span class="muted">(the email finder keeps improving)</span>
@@ -46,7 +47,7 @@
       <label class="inline small"><input type="checkbox" data-select-all=".ready-check" checked> All</label>
       <strong class="small" data-selected-count=".ready-check"></strong>
       <select name="campaign_id" aria-label="Email sequence">{% for c in campaigns %}<option value="{{ c.id }}">{{ c.name }}{% if c.category %} ({{ category_label(c.category) }}){% endif %}</option>{% endfor %}</select>
-      <button class="btn small">▶ Start emailing</button>
+      <button class="btn small">▶ Start emailing…</button>
       <a class="small" href="{{ url_for('campaigns.index') }}">Edit emails</a>
     </div>
     {% else %}
@@ -95,11 +96,11 @@
 {% endif %}
 
 <details class="panel bucket" {{ 'open' if buckets.waiting and not buckets.ready and not buckets.reply }}>
-  <summary><strong>⏳ Waiting for a reply ({{ buckets.waiting|length }})</strong> <span class="small muted">emailed; follow-ups are automatic</span></summary>
+  <summary><strong>⏳ Scheduled or waiting for a reply ({{ buckets.waiting|length }})</strong> <span class="small muted">emails go out on workday mornings; follow-ups are automatic</span></summary>
   {% for l in buckets.waiting %}
   <div class="venue-line">
     <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}">{{ l.name }}</a><span class="sub">{{ l.email }}</span></div>
-    <div class="small muted nowrap">{% if l.emailing %}▶ in sequence · {% endif %}{{ ('last emailed ' ~ (l.last_contacted_at | reltime)) if l.last_contacted_at else status_badge(l.status) }}</div>
+    <div class="small muted nowrap">{% if l.first_email_at %}🕒 first email {{ l.first_email_at | localtime }} <span title="your time">(your time)</span> · <a href="{{ url_for('outbox.index') }}">scheduled</a>{% else %}{% if l.emailing %}▶ in sequence · {% endif %}{{ ('last emailed ' ~ (l.last_contacted_at | reltime)) if l.last_contacted_at else status_badge(l.status) }}{% endif %}</div>
   </div>
   {% else %}<p class="muted small mb0">Nobody yet.</p>{% endfor %}
 </details>

@@ -242,3 +242,5 @@ a.badge.teal:hover { background: #c4ebe7; }
   .call-actions .btn { padding: .55rem .8rem; }  /* bigger tap targets for calling */
 }
 .stop-card .wider label, form.wider label { margin: 0; font-size: .85rem; font-weight: 400; }
+.flash.info { background: #e3edfd; color: #1e3a8a; border-color: #bfd3f8; }
+.email-preview { white-space: pre-wrap; font-family: inherit; background: #fafafa; border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; max-height: 22rem; overflow: auto; }

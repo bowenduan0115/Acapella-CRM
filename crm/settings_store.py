@@ -12,6 +12,7 @@ DEFAULTS = {
     "send_window_start": "9",  # hour, in the group's timezone
     "send_window_end": "17",
     "send_weekdays_only": "1",
+    "sending_paused": "0",  # emergency stop: nothing is sent while "1"
 }
 
 

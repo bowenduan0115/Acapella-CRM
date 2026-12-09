@@ -289,8 +289,14 @@ def test_full_sequence_with_bump_threading_and_reply(admin, app):
         # Nothing more is due the same day.
         assert process_due(now=TUESDAY_3PM + timedelta(hours=1))["sent"] == 0
 
-        # Five days later the bump goes out as a reply in the same thread.
-        assert process_due(now=TUESDAY_3PM + timedelta(days=5, minutes=1), ignore_window=True)["sent"] == 1
+        # The bump is due on a workday morning (9:00 their time), never on the weekend.
+        from zoneinfo import ZoneInfo
+        due = datetime.fromisoformat(scalar("SELECT next_send_at FROM enrollments WHERE lead_id = ?", (lead_id,)))
+        local = due.astimezone(ZoneInfo("America/New_York"))
+        assert local.weekday() < 5 and (local.hour, local.minute) == (9, 0) and due > TUESDAY_3PM + timedelta(days=3)
+        assert process_due(now=due - timedelta(minutes=1), ignore_window=True)["sent"] == 0
+        # Then it goes out as a reply in the same thread.
+        assert process_due(now=due + timedelta(minutes=1))["sent"] == 1
         bump = query("SELECT * FROM messages WHERE lead_id = ? ORDER BY id DESC", (lead_id,), one=True)
         assert bump["subject"] == "Re: A cappella performance for Riverside Library?"
         assert bump["in_reply_to"] == first["message_id"]
@@ -382,9 +388,13 @@ def test_manual_email_and_note_in_timeline(admin, app):
 
 def test_bulk_actions_and_csv(admin, app):
     a, b = make_lead(admin, name="A Venue", email="a@x.org"), make_lead(admin, name="B Venue", email="")
-    admin.post("/leads/bulk", data={"ids": [str(a), str(b)], "action": "enroll", "campaign_id": "1"})
+    page = admin.post("/leads/bulk", data={"ids": [str(a), str(b)], "action": "enroll", "campaign_id": "1"}).data.decode()
+    assert "Schedule 1 email?" in page and "no email yet" in page   # asks first; B has no email
     with app.app_context():
-        assert scalar("SELECT COUNT(*) FROM enrollments") == 1  # B has no email
+        assert scalar("SELECT COUNT(*) FROM enrollments") == 0
+    admin.post("/scheduled/create", data={"ids": [str(a)], "campaign_id": "1"})
+    with app.app_context():
+        assert scalar("SELECT COUNT(*) FROM enrollments") == 1
     csv_text = admin.get("/leads/export.csv").data.decode()
     assert "A Venue" in csv_text and "B Venue" in csv_text
     from io import BytesIO

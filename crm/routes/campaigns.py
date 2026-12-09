@@ -31,7 +31,8 @@ def index():
         "   AND m.direction = 'out' AND m.status IN ('sent','dry_run')) AS sent "
         "FROM campaigns c ORDER BY c.active DESC, c.name"
     )
-    return render_template("campaigns/list.html", campaigns=campaigns)
+    scheduled = query("SELECT COUNT(*) AS n FROM enrollments WHERE status = 'active'", one=True)["n"]
+    return render_template("campaigns/list.html", campaigns=campaigns, scheduled_count=scheduled)
 
 
 def _steps_from_form(form):

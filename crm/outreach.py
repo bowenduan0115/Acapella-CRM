@@ -9,7 +9,7 @@ How a sequence runs:
 - The sequence stops automatically when the lead replies, bounces, opts out,
   or a member moves the lead to a later pipeline stage.
 """
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from flask import current_app
@@ -25,14 +25,117 @@ def campaign_steps(campaign_id):
     return query("SELECT * FROM campaign_steps WHERE campaign_id = ? ORDER BY position", (campaign_id,))
 
 
-def enroll_leads(lead_ids, campaign_id, user_id=None):
-    """Enroll leads; returns {"enrolled": [...], "skipped": [(lead_name, reason), ...]}."""
+# --- When emails go out: workday mornings, in the venue's own time zone ------------------
+
+STATE_TIMEZONES = {
+    **dict.fromkeys(["CA", "WA", "OR", "NV"], "America/Los_Angeles"),
+    **dict.fromkeys(["MT", "WY", "CO", "NM", "UT", "ID"], "America/Denver"),
+    "AZ": "America/Phoenix", "AK": "America/Anchorage", "HI": "Pacific/Honolulu",
+    **dict.fromkeys(["ND", "SD", "NE", "KS", "OK", "TX", "MN", "IA", "MO", "AR", "LA", "WI", "IL", "MS", "AL"],
+                    "America/Chicago"),
+}
+STATE_NAMES = {"california": "CA", "washington": "WA", "oregon": "OR", "nevada": "NV", "arizona": "AZ",
+               "colorado": "CO", "utah": "UT", "texas": "TX", "illinois": "IL", "hawaii": "HI", "alaska": "AK"}
+
+
+def venue_timezone(lead, settings):
+    """The venue's time zone: from its state, else its longitude, else the group's."""
+    state = (lead["state"] or "").strip()
+    state = STATE_NAMES.get(state.lower(), state.upper())
+    if state in STATE_TIMEZONES:
+        return ZoneInfo(STATE_TIMEZONES[state])
+    if state and len(state) == 2:
+        return ZoneInfo("America/New_York")
+    lon = lead["lon"]
+    if lon is not None and -125 < lon < -66:
+        return ZoneInfo("America/Los_Angeles" if lon < -114.5 else "America/Denver" if lon < -102
+                        else "America/Chicago" if lon < -87.5 else "America/New_York")
+    return _tz(settings)
+
+
+def _nth_weekday(year, month, weekday, n):
+    first = date(year, month, 1)
+    day = first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+    if n < 0:  # last one in the month
+        nxt = date(year + (month == 12), month % 12 + 1, 1)
+        day = nxt - timedelta(days=(nxt.weekday() - weekday) % 7 or 7)
+    return day
+
+
+def us_holidays(year):
+    """Federal holidays (observed), when schools and offices are closed."""
+    fixed = [date(year, 1, 1), date(year, 6, 19), date(year, 7, 4), date(year, 11, 11), date(year, 12, 25)]
+    observed = {d - timedelta(days=1) if d.weekday() == 5 else d + timedelta(days=1) if d.weekday() == 6 else d
+                for d in fixed}
+    return observed | {
+        _nth_weekday(year, 1, 0, 3), _nth_weekday(year, 2, 0, 3), _nth_weekday(year, 5, 0, -1),
+        _nth_weekday(year, 9, 0, 1), _nth_weekday(year, 10, 0, 2), _nth_weekday(year, 11, 3, 4),
+        _nth_weekday(year, 11, 3, 4) + timedelta(days=1),  # day after Thanksgiving
+        date(year, 12, 24), date(year, 12, 31),
+    }
+
+
+def is_workday(day):
+    return day.weekday() < 5 and day not in us_holidays(day.year)
+
+
+def morning_on_or_after(day, tz, hour):
+    """9:00 (or the group's start hour) on the first workday on or after `day`, as UTC."""
+    while not is_workday(day):
+        day += timedelta(days=1)
+    return datetime.combine(day, time(hour), tzinfo=tz).astimezone(ZoneInfo("UTC"))
+
+
+def first_send_time(lead, settings, now=None):
+    """The next workday morning in the venue's time zone (today, if it's still early there)."""
+    tz = venue_timezone(lead, settings)
+    local = (now or utcnow()).astimezone(tz)
+    hour = int_setting(settings, "send_window_start")
+    day = local.date() if local.hour < hour else local.date() + timedelta(days=1)
+    return morning_on_or_after(day, tz, hour)
+
+
+def follow_up_time(lead, settings, sent_at, delay_days):
+    """A follow-up `delay_days` after the last email, on a workday morning (venue's time)."""
+    tz = venue_timezone(lead, settings)
+    day = sent_at.astimezone(tz).date() + timedelta(days=max(1, delay_days))
+    return morning_on_or_after(day, tz, int_setting(settings, "send_window_start"))
+
+
+def fmt_when(dt, tz):
+    """"Thu Dec 10, 9:00 AM PST" (built by hand: Windows has no %-d)."""
+    local = dt.astimezone(tz)
+    hour = local.hour % 12 or 12
+    return f"{local:%a} {local:%b} {local.day}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'} {local.tzname()}"
+
+
+def create_batch(campaign_id, user_id, tour_id=None):
+    return execute("INSERT INTO email_batches (campaign_id, tour_id, created_by, created_at) VALUES (?, ?, ?, ?)",
+                   (campaign_id, tour_id, user_id, now_iso()))
+
+
+def cancel_batch(batch_id, user_id=None):
+    """Cancel every email of a batch that hasn't gone out yet (its venues get no more emails from it)."""
+    rows = query("SELECT id, lead_id FROM enrollments WHERE batch_id = ? AND status = 'active'", (batch_id,))
+    for row in rows:
+        stop_enrollments(row["lead_id"], "cancelled", user_id=user_id, enrollment_id=row["id"])
+    execute("UPDATE email_batches SET cancelled_at = ? WHERE id = ?", (now_iso(), batch_id))
+    return len(rows)
+
+
+def enroll_leads(lead_ids, campaign_id, user_id=None, batch_id=None, check_only=False, now=None):
+    """Enroll leads; returns {"enrolled": [...], "skipped": [(lead_name, reason), ...], "first_send": {id: utc}}.
+
+    The first email is scheduled for the next workday morning in each venue's time zone (or the
+    campaign's first delay, if longer). check_only: work out the same without saving (to confirm)."""
     campaign = query("SELECT * FROM campaigns WHERE id = ?", (campaign_id,), one=True)
     steps = campaign_steps(campaign_id)
     if campaign is None or not steps:
         raise ValueError("That campaign has no emails yet.")
     first_delay = steps[0]["delay_days"]
-    result = {"enrolled": [], "skipped": []}
+    settings = get_settings()
+    now = now or utcnow()
+    result = {"enrolled": [], "skipped": [], "first_send": {}}
     conn = get_db()
     batch = {}   # email -> venue name, for venues enrolled in this batch
     for lead_id in lead_ids:
@@ -63,14 +166,19 @@ def enroll_leads(lead_ids, campaign_id, user_id=None):
             result["skipped"].append((lead["name"], reason))
             continue
         batch[email] = lead["name"]
-        now = utcnow()
-        conn.execute(
-            "INSERT INTO enrollments (lead_id, campaign_id, next_send_at, enrolled_by, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (lead_id, campaign_id, (now + timedelta(days=first_delay)).isoformat(), user_id, now.isoformat(), now.isoformat()),
-        )
-        activity.log(lead_id, "enrolled", f"Enrolled in campaign “{campaign['name']}”", user_id=user_id, commit=False)
+        send_at = first_send_time(lead, settings, now + timedelta(days=first_delay))
         result["enrolled"].append(lead_id)
+        result["first_send"][lead_id] = send_at
+        if check_only:
+            continue
+        conn.execute(
+            "INSERT INTO enrollments (lead_id, campaign_id, next_send_at, enrolled_by, created_at, updated_at, batch_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (lead_id, campaign_id, send_at.isoformat(), user_id, now.isoformat(), now.isoformat(), batch_id),
+        )
+        when = fmt_when(send_at, venue_timezone(lead, settings))
+        activity.log(lead_id, "enrolled", f"Scheduled “{campaign['name']}”: first email {when}",
+                     user_id=user_id, commit=False)
     conn.commit()
     return result
 
@@ -100,8 +208,8 @@ def _tz(settings):
         return ZoneInfo("America/New_York")
 
 
-def within_send_window(now, settings):
-    local = now.astimezone(_tz(settings))
+def within_send_window(now, settings, tz=None):
+    local = now.astimezone(tz or _tz(settings))
     if settings.get("send_weekdays_only") == "1" and local.weekday() >= 5:
         return False
     start, end = int_setting(settings, "send_window_start"), int_setting(settings, "send_window_end")
@@ -120,21 +228,30 @@ def process_due(now=None, ignore_window=False):
     """Send every due sequence step (within limits). Returns a summary dict."""
     settings = get_settings()
     now = now or utcnow()
-    if not ignore_window and not within_send_window(now, settings):
-        return {"status": "skipped", "detail": "Outside the sending window"}
+    if settings.get("sending_paused") == "1":
+        return {"status": "skipped", "detail": "Sending is paused"}
     remaining = int_setting(settings, "daily_send_limit") - sent_today(now, settings)
     batch = min(remaining, current_app.config["SENDS_PER_RUN"])
     if batch <= 0:
         return {"status": "skipped", "detail": "Daily send limit reached"}
 
     due = query(
-        "SELECT e.*, l.status AS lead_status, l.opted_out, l.email, l.email_status, c.name AS campaign_name "
+        "SELECT e.*, l.status AS lead_status, l.opted_out, l.email, l.email_status, l.state, l.lon, "
+        "c.name AS campaign_name "
         "FROM enrollments e JOIN leads l ON l.id = e.lead_id JOIN campaigns c ON c.id = e.campaign_id "
         "WHERE e.status = 'active' AND c.active = 1 AND e.next_send_at <= ? ORDER BY e.next_send_at LIMIT ?",
-        (now.isoformat(), batch),
+        (now.isoformat(), batch * 5),
     )
     sent = failed = stopped = 0
+    outside = 0
     for e in due:
+        if sent + failed >= batch:
+            break
+        # Sending hours are the venue's own (an email due at 9:00 that missed its day because of
+        # the daily limit waits for the next morning there, rather than landing in the evening).
+        if not ignore_window and not within_send_window(now, settings, venue_timezone(e, settings)):
+            outside += 1
+            continue
         if e["opted_out"]:
             stopped += stop_enrollments(e["lead_id"], "opted_out", enrollment_id=e["id"])
             continue
@@ -194,7 +311,7 @@ def process_due(now=None, ignore_window=False):
         updates = {
             "steps_sent": position,
             "updated_at": now_iso(),
-            "next_send_at": (now + timedelta(days=next_step["delay_days"])).isoformat() if next_step else None,
+            "next_send_at": follow_up_time(lead, settings, now, next_step["delay_days"]).isoformat() if next_step else None,
         }
         if position == 1 or not e["thread_message_id"]:
             updates["thread_message_id"] = msg["message_id"]
@@ -207,6 +324,8 @@ def process_due(now=None, ignore_window=False):
             activity.log(e["lead_id"], "enrollment_completed",
                          f"Finished campaign “{e['campaign_name']}” with no reply yet", user_id=None)
 
+    if not (sent or failed or stopped) and outside:
+        return {"status": "skipped", "detail": "Outside the sending window"}
     detail = f"Sent {sent}, failed {failed}, stopped {stopped}"
     return {"status": "ok" if not failed else "error", "detail": detail, "sent": sent, "failed": failed}
 
