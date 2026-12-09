@@ -1,7 +1,17 @@
 """Websites for venues the map lists without one: Wikidata, then a checked web search."""
+import pytest
+
 from crm import enrich, sourcing, websites
 from crm.db import query
 from test_tours import make_tour
+
+
+@pytest.fixture(autouse=True)
+def no_real_searches(monkeypatch):
+    """Tests that turn search on fake it; a real request here would spend credits."""
+    def refuse(*a, **kw):
+        raise AssertionError("tests must not call the real search API")
+    monkeypatch.setattr(websites, "search_results", refuse)
 
 
 class FakeFetcher:
@@ -113,3 +123,33 @@ def test_without_a_search_key_only_wikidata_is_used(admin, app, monkeypatch):
     assert called == []
     with app.app_context():
         assert all(not r["website"] for r in query("SELECT website FROM leads"))
+
+
+def test_a_place_is_never_web_searched_twice(admin, app, monkeypatch):
+    monkeypatch.setattr(sourcing, "geocode", lambda q: (41.3083, -72.9279, "New Haven, Connecticut"))
+    monkeypatch.setattr(sourcing, "overpass", lambda q, **kw: ELEMENTS)
+    monkeypatch.setattr(websites, "wikidata_websites", lambda qids, *a, **kw: {})
+    searched = []
+
+    def search(place, key, fetcher, **kw):
+        searched.append(place["name"])
+        return "https://gracechapelnh.org/" if "Grace" in place["name"] else None
+    monkeypatch.setattr(websites, "search_website", search)
+    monkeypatch.setattr(enrich, "find_site", lambda website, *a, **kw: {"contacts": [], "contact_form": None})
+    app.config["BRAVE_SEARCH_API_KEY"] = "test-key"
+    tour_id = make_tour(admin)
+    admin.post(f"/tours/{tour_id}/stops", data={"place": "New Haven, CT", "radius": "5", "venues": "all",
+                                                 "categories": ["library", "worship"]})
+    assert sorted(searched) == ["Fair Haven Branch Library", "Grace Chapel", "Trinity Church on the Green"]
+    with app.app_context():
+        stop_id = query("SELECT id FROM tour_stops", one=True)["id"]
+        no_site = query("SELECT id FROM leads WHERE COALESCE(website, '') = ''")
+    # Searching the stop again, and a bulk "find emails", spend no more searches...
+    admin.post(f"/tours/{tour_id}/stops/{stop_id}/again")
+    admin.post("/leads/bulk", data={"action": "find_emails", "ids": [str(r["id"]) for r in no_site]})
+    assert len(searched) == 3
+    with app.app_context():
+        # ...and a search that found a website still gives it to the new results.
+        assert query("SELECT website FROM search_results WHERE name = 'Grace Chapel' ORDER BY id DESC LIMIT 1",
+                     one=True)["website"] == "https://gracechapelnh.org/"
+    assert "3</strong> searches used this month" in admin.get("/settings/").data.decode()

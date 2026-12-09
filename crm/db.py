@@ -301,6 +301,15 @@ ALTER TABLE search_results ADD COLUMN website_source TEXT;     -- 'map' | 'wikid
 ALTER TABLE leads ADD COLUMN website_source TEXT;
 """
 
+MIGRATION_9 = """
+-- Every web search for a place's website, so a place is never searched twice (searches cost credits).
+CREATE TABLE website_searches (
+    osm_key TEXT PRIMARY KEY,
+    searched_at TEXT NOT NULL,
+    website TEXT                   -- what was found, or NULL
+);
+"""
+
 # Append new migrations here: (version_number, sql). Never edit old ones.
 MIGRATIONS = [
     (1, MIGRATION_1),
@@ -311,6 +320,7 @@ MIGRATIONS = [
     (6, MIGRATION_6),
     (7, MIGRATION_7),
     (8, MIGRATION_8),
+    (9, MIGRATION_9),
 ]
 
 

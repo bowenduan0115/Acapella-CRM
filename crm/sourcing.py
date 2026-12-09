@@ -383,7 +383,14 @@ def fill_websites(search_id):
         elif r["category"] == "library" and r["operator_wikidata"] in systems:
             found[r["id"]] = (systems[r["operator_wikidata"]], "library_system")
     key = current_app.config.get("BRAVE_SEARCH_API_KEY")
-    todo = [dict(r) for r in rest if r["id"] not in found][:current_app.config.get("WEBSITE_SEARCH_LIMIT", 500)]
+    todo = [dict(r) for r in rest if r["id"] not in found]
+    if key and todo:
+        # Searches cost credits: a place searched before (by any search) isn't searched again.
+        before = websites.searched_before([r["osm_key"] for r in todo])
+        for r in todo:
+            if before.get(r["osm_key"]):
+                found[r["id"]] = (before[r["osm_key"]], "web_search")
+        todo = [r for r in todo if r["osm_key"] not in before][:current_app.config.get("WEBSITE_SEARCH_LIMIT", 150)]
     if key and todo:
         limiter = websites.RateLimiter(1.1)   # the free Brave plan allows one search a second
         fetcher_agent = agent
@@ -392,7 +399,9 @@ def fill_websites(search_id):
             return place["id"], websites.search_website(place, key, enrich._Fetcher(fetcher_agent), limiter=limiter)
 
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix="crm-site") as pool:
+            keys = {r["id"]: r["osm_key"] for r in todo}
             for result_id, url in pool.map(one, todo):
+                websites.remember_search(keys[result_id], url)
                 if url:
                     found[result_id] = (url, "web_search")
     for result_id, (url, source) in found.items():

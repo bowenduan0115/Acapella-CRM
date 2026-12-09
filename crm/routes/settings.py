@@ -52,7 +52,10 @@ def general():
             })
             flash("Settings saved.", "success")
             return redirect(url_for("settings.general"))
-    return render_template("settings/general.html", s=get_settings(), timezones=US_TIMEZONES)
+    from ..websites import searches_this_month
+
+    return render_template("settings/general.html", s=get_settings(), timezones=US_TIMEZONES,
+                           web_searches=searches_this_month())
 
 
 @bp.route("/members")

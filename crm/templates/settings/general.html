@@ -31,6 +31,16 @@
       <div class="hint">Counts every email the CRM sends (automated and by hand). A regular Gmail account allows roughly 500 a day; staying well under that (50–100) protects your reputation with spam filters.</div></div>
     <p class="small muted mb0">The scheduler checks every {{ (config.SCHEDULER_INTERVAL_SECONDS / 60) | round | int }} minutes and sends at most {{ config.SENDS_PER_RUN }} emails per check, so sends are spread out through the day.</p>
   </div>
+  <div class="panel">
+    <h2>Finding websites</h2>
+    {% if config.BRAVE_SEARCH_API_KEY %}
+    <p class="mb0">Web search is on. <strong>{{ web_searches }}</strong> search{{ 'es' if web_searches != 1 }} used this month
+      <span class="muted">(check your plan's allowance in the Brave dashboard)</span>.</p>
+    <p class="small muted mb0">Only places with no website on the map or Wikidata are searched, each place once ever, at most {{ config.WEBSITE_SEARCH_LIMIT }} per area search, closest first. Bulk “Find emails” doesn't search; a venue's own page can.</p>
+    {% else %}
+    <p class="mb0">Web search is off: websites the map lacks come only from Wikidata. Add <code>BRAVE_SEARCH_API_KEY</code> to <code>.env</code> to search for the rest.</p>
+    {% endif %}
+  </div>
   <div><button class="btn">Save settings</button></div>
 </form>
 {% endblock %}

@@ -186,6 +186,34 @@ def site_is_venue(url, place, fetcher):
     return bool(located)
 
 
+def searched_before(osm_keys):
+    """{osm_key: website or None} for places already searched (each search costs a credit)."""
+    from .db import query
+
+    keys = [k for k in osm_keys if k]
+    out = {}
+    for i in range(0, len(keys), 500):
+        chunk = keys[i:i + 500]
+        for row in query(f"SELECT osm_key, website FROM website_searches WHERE osm_key IN ({','.join('?' * len(chunk))})",
+                         chunk):
+            out[row["osm_key"]] = row["website"]
+    return out
+
+
+def remember_search(osm_key, website):
+    from .db import execute, now_iso
+
+    if osm_key:
+        execute("INSERT OR REPLACE INTO website_searches (osm_key, searched_at, website) VALUES (?, ?, ?)",
+                (osm_key, now_iso(), website))
+
+
+def searches_this_month():
+    from .db import scalar, now_iso
+
+    return scalar("SELECT COUNT(*) FROM website_searches WHERE searched_at >= ?", (now_iso()[:7] + "-01",)) or 0
+
+
 def search_website(place, api_key, fetcher, session=None, limiter=None):
     """The venue's own website found by a web search, or None."""
     where = " ".join(p for p in (place.get("address"), place.get("city"), place.get("state")) if p)

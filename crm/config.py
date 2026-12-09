@@ -79,7 +79,7 @@ class Config:
     RENDER_PAGES = _bool("RENDER_PAGES", True)
     # Web search for venues the map lists without a website (Brave Search API key; optional).
     BRAVE_SEARCH_API_KEY = os.environ.get("BRAVE_SEARCH_API_KEY", "")
-    WEBSITE_SEARCH_LIMIT = _int("WEBSITE_SEARCH_LIMIT", 500)   # web searches per area search, at most
+    WEBSITE_SEARCH_LIMIT = _int("WEBSITE_SEARCH_LIMIT", 150)   # web searches per area search, at most
     MAX_RADIUS_MILES = _int("MAX_RADIUS_MILES", 100)
 
     # --- Background jobs ---------------------------------------------------

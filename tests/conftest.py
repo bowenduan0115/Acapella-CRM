@@ -18,6 +18,8 @@ def app(tmp_path):
         "EMAIL_FROM_ADDRESS": "group@example.org",
         "SENDS_PER_RUN": 50,
         "RENDER_PAGES": False,
+        # Never spend real web-search credits in tests (the key in .env would otherwise be used).
+        "BRAVE_SEARCH_API_KEY": "",
     })
     yield app
 

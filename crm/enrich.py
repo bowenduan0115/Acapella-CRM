@@ -1235,14 +1235,19 @@ def user_agent():
 
 
 def find_lead_website(lead, user_id=None):
-    """A venue with no website: search the web for it (when a search key is set). Returns the
-    updated lead, or None."""
+    """A venue with no website: search the web for it (when a search key is set), unless it was
+    searched before. Returns the updated lead, or None."""
     from . import websites
 
     key = current_app.config.get("BRAVE_SEARCH_API_KEY")
     if not key:
         return None
-    url = websites.search_website(dict(lead), key, _Fetcher(user_agent()))
+    before = websites.searched_before([lead["osm_key"]]) if lead["osm_key"] else {}
+    if lead["osm_key"] in before:
+        url = before[lead["osm_key"]]
+    else:
+        url = websites.search_website(dict(lead), key, _Fetcher(user_agent()))
+        websites.remember_search(lead["osm_key"] or f"lead/{lead['id']}", url)
     if not url:
         return None
     tier, reasons = venue_tiers.rescore(lead["name"], lead["category"], url, json.loads(lead["tier_reasons"] or "[]"))
@@ -1252,12 +1257,12 @@ def find_lead_website(lead, user_id=None):
     return query("SELECT * FROM leads WHERE id = ?", (lead["id"],), one=True)
 
 
-def enrich_lead(lead_id, user_id=None, fetcher=None):
+def enrich_lead(lead_id, user_id=None, fetcher=None, search_web=True):
     """Look for the right contact on the lead's website and save what's found."""
     lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
     if lead is None:
         return None
-    if not lead["website"] and fetcher is None:
+    if not lead["website"] and fetcher is None and search_web:
         lead = find_lead_website(lead, user_id=user_id) or lead
     if not lead["website"]:
         if not lead["email"]:
@@ -1538,5 +1543,7 @@ def flag_shared_contacts(search_id=None, user_id=None):
 
 
 def enrich_many(lead_ids, user_id=None):
+    # Bulk lookups don't web-search for missing websites (each search costs a credit);
+    # a venue's own page can.
     for lead_id in lead_ids:
-        enrich_lead(lead_id, user_id=user_id)
+        enrich_lead(lead_id, user_id=user_id, search_web=False)
