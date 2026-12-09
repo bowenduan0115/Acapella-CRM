@@ -1,0 +1,14 @@
+{# One gig in a schedule: date block, venue, time, contact; with a remove button. Expects `gg`. #}
+{% set d = gg.gig_date | todate %}
+<div class="gig-row">
+  <div class="gig-date"><div class="mon">{{ d.strftime('%b') }}</div><div class="day">{{ d.day }}</div><div class="dow">{{ d.strftime('%a') }}</div></div>
+  <div class="what">
+    <a href="{{ url_for('leads.detail', lead_id=gg.lead_id) }}"><strong>{{ gg.venue }}</strong></a>
+    <span class="small muted">{% if gg.start_time %} · {{ gg.start_time | clock }}{% if gg.end_time %}–{{ gg.end_time | clock }}{% endif %}{% else %} · time TBD{% endif %}</span>
+    <div class="small muted">{{ [gg.address, gg.city] | select | join(', ') }}{% if gg.contact_name %} · {{ gg.contact_name }}{% endif %}{% if gg.phone %} · <a href="tel:{{ gg.phone }}">{{ gg.phone }}</a>{% endif %}{% if show_tour and gg.tour_name %} · 🗺 {{ gg.tour_name }}{% endif %}</div>
+    {% if gg.notes %}<div class="small">{{ gg.notes }}</div>{% endif %}
+  </div>
+  <form class="inline-form" method="post" action="{{ url_for('gigs.delete', gig_id=gg.id) }}">{{ csrf_field() }}
+    <input type="hidden" name="back" value="{{ request.full_path }}">
+    <button class="x-btn" title="Remove from schedule" data-confirm="Remove the gig at {{ gg.venue }} on {{ gg.gig_date }}?">✕</button></form>
+</div>

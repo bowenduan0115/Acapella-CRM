@@ -4,7 +4,7 @@ from datetime import timedelta
 from flask import Blueprint, current_app, g, render_template, request
 
 from ..auth import active_users, login_required
-from ..constants import LEAD_STATUSES
+from ..gigs import upcoming_gigs
 from ..db import query, scalar, utcnow
 from ..inbox import imap_configured
 from ..jobs import last_runs
@@ -16,37 +16,56 @@ bp = Blueprint("dashboard", __name__)
 @bp.route("/")
 @login_required
 def index():
-    counts = {row["status"]: row["n"] for row in query("SELECT status, COUNT(*) AS n FROM leads GROUP BY status")}
-    pipeline = [(key, label, color, counts.get(key, 0)) for key, (label, color) in LEAD_STATUSES.items()]
-    week_ago = (utcnow() - timedelta(days=7)).isoformat()
-    contacted = scalar("SELECT COUNT(*) FROM leads WHERE last_contacted_at IS NOT NULL")
-    replied = scalar("SELECT COUNT(*) FROM leads WHERE last_reply_at IS NOT NULL")
-    stats = {
-        "total": sum(counts.values()),
-        "needs_email": scalar("SELECT COUNT(*) FROM leads WHERE (email IS NULL OR email = '' OR email_status = 'bounced') "
-                              "AND opted_out = 0 AND status IN ('new', 'contacted')"),
-        "active_sequences": scalar("SELECT COUNT(*) FROM enrollments WHERE status = 'active'"),
-        "sent_week": scalar("SELECT COUNT(*) FROM messages WHERE direction = 'out' AND status IN ('sent','dry_run') AND created_at >= ?", (week_ago,)),
-        "replies_week": scalar("SELECT COUNT(*) FROM messages WHERE direction = 'in' AND status = 'received' AND created_at >= ?", (week_ago,)),
-        "reply_rate": round(100 * replied / contacted) if contacted else None,
-        "booked": counts.get("booked", 0),
-    }
+    """Today: what needs doing (replies, calls, follow-ups), what's coming up (gigs), and each tour's progress."""
     today = local_today()
-    follow_ups = query(
-        "SELECT l.*, u.name AS owner_name FROM leads l LEFT JOIN users u ON u.id = l.owner_id "
-        "WHERE l.next_follow_up IS NOT NULL AND l.next_follow_up <= ? AND l.status NOT IN ('booked','not_interested','do_not_contact') "
-        "ORDER BY (l.owner_id = ?) DESC, l.next_follow_up LIMIT 15",
-        (today, g.user["id"]),
-    )
-    new_replies = query(
-        "SELECT l.id, l.name, l.status, l.last_reply_at, u.name AS owner_name FROM leads l LEFT JOIN users u ON u.id = l.owner_id "
-        "WHERE l.status = 'replied' ORDER BY l.last_reply_at DESC LIMIT 10"
-    )
-    recent = _activity_query(limit=12)
+    replies = query(
+        "SELECT l.id, l.name, l.status, l.last_reply_at, l.contact_name, u.name AS owner_name FROM leads l "
+        "LEFT JOIN users u ON u.id = l.owner_id WHERE l.status = 'replied' ORDER BY l.last_reply_at DESC LIMIT 10")
+    # Reminders that are due, mine first: no usable email means it's a call.
+    due = query(
+        "SELECT l.*, u.name AS owner_name, "
+        "(l.email IS NULL OR l.email = '' OR l.email_status = 'bounced') AS needs_call FROM leads l "
+        "LEFT JOIN users u ON u.id = l.owner_id "
+        "WHERE l.next_follow_up IS NOT NULL AND l.next_follow_up <= ? "
+        "AND l.status NOT IN ('booked', 'not_interested', 'do_not_contact') "
+        "ORDER BY (l.owner_id = ?) DESC, l.next_follow_up LIMIT 20", (today, g.user["id"]))
+    ready = scalar(
+        "SELECT COUNT(*) FROM leads l WHERE l.email IS NOT NULL AND l.email != '' AND l.email_status != 'bounced' "
+        "AND l.opted_out = 0 AND l.status = 'new' AND l.last_contacted_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.lead_id = l.id AND e.status = 'active')")
+    to_call = scalar(
+        "SELECT COUNT(*) FROM leads l WHERE (l.email IS NULL OR l.email = '' OR l.email_status = 'bounced') "
+        "AND l.opted_out = 0 AND l.status NOT IN ('not_interested', 'do_not_contact', 'booked') "
+        "AND (COALESCE(l.phone, '') != '' OR l.contact_form_url IS NOT NULL)")
+    tours = query(
+        "SELECT t.*, "
+        "(SELECT COUNT(*) FROM lead_tours lt WHERE lt.tour_id = t.id) AS venues, "
+        "(SELECT COUNT(*) FROM tour_stops s WHERE s.tour_id = t.id) AS stops, "
+        "(SELECT COUNT(*) FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id WHERE lt.tour_id = t.id "
+        "   AND (l.last_contacted_at IS NOT NULL OR l.status != 'new')) AS contacted, "
+        "(SELECT COUNT(*) FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id WHERE lt.tour_id = t.id "
+        "   AND l.status IN ('replied', 'negotiating', 'booked')) AS replied, "
+        "(SELECT COUNT(*) FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id WHERE lt.tour_id = t.id "
+        "   AND l.status = 'booked') AS booked, "
+        "(SELECT COUNT(*) FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id WHERE lt.tour_id = t.id "
+        "   AND l.email IS NOT NULL AND l.email != '' AND l.email_status != 'bounced' AND l.opted_out = 0 "
+        "   AND l.status = 'new' AND l.last_contacted_at IS NULL AND NOT EXISTS "
+        "   (SELECT 1 FROM enrollments e WHERE e.lead_id = l.id AND e.status = 'active')) AS ready "
+        "FROM tours t WHERE t.archived = 0 AND (t.end_date IS NULL OR t.end_date >= ?) "
+        "ORDER BY t.start_date IS NULL, t.start_date, t.name COLLATE NOCASE", (today,))
+    week_ago = (utcnow() - timedelta(days=7)).isoformat()
+    stats = {
+        "sent_week": scalar("SELECT COUNT(*) FROM messages WHERE direction = 'out' AND status IN ('sent','dry_run') "
+                            "AND created_at >= ?", (week_ago,)),
+        "replies_week": scalar("SELECT COUNT(*) FROM messages WHERE direction = 'in' AND status = 'received' "
+                               "AND created_at >= ?", (week_ago,)),
+        "calls_week": scalar("SELECT COUNT(*) FROM activities WHERE kind = 'call' AND created_at >= ?", (week_ago,)),
+        "total": scalar("SELECT COUNT(*) FROM leads"),
+    }
     return render_template(
-        "dashboard.html", pipeline=pipeline, stats=stats, follow_ups=follow_ups, new_replies=new_replies,
-        recent=recent, runs=last_runs(), imap_ok=imap_configured(),
-        smtp_ok=bool(current_app.config["SMTP_HOST"]), today=today,
+        "dashboard.html", replies=replies, due=due, ready=ready, to_call=to_call, tours=tours,
+        gigs=upcoming_gigs(today, limit=6), stats=stats, recent=_activity_query(limit=10), today=today,
+        imap_ok=imap_configured(), smtp_ok=bool(current_app.config["SMTP_HOST"]), runs=last_runs(),
     )
 
 

@@ -43,4 +43,6 @@ ICONS = {
     "tour_removed": "🗺",
     "tour_created": "🗺",
     "tour_deleted": "🗑",
+    "gig_booked": "🎤",
+    "gig_cancelled": "✕",
 }

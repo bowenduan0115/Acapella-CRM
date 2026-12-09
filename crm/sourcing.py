@@ -201,11 +201,11 @@ def parse_elements(elements, center_lat, center_lon, categories, max_per_categor
     return kept
 
 
-def create_search(location, radius_miles, categories, user_id, tour_id=None):
+def create_search(location, radius_miles, categories, user_id, tour_id=None, stop_id=None):
     return execute(
-        "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at, tour_id) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (location, radius_miles, json.dumps(categories), user_id, now_iso(), tour_id),
+        "INSERT INTO searches (location_query, radius_miles, categories, created_by, created_at, tour_id, stop_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (location, radius_miles, json.dumps(categories), user_id, now_iso(), tour_id, stop_id),
     )
 
 
@@ -235,6 +235,11 @@ def run_search(search_id):
         shown = sum(1 for p in places if not p.get("skip_reason"))
         conn.execute("UPDATE searches SET status = 'finding_emails', result_count = ? WHERE id = ?", (shown, search_id))
         conn.commit()
+        if search["stop_id"]:
+            # A tour stop's search: its venues join the tour right away; emails fill in as they're found.
+            from .tours import add_search_venues
+
+            add_search_venues(search_id)
     except Exception as exc:  # store any failure so the page can show it
         message = str(exc) if isinstance(exc, SourcingError) else f"Unexpected error: {exc}"
         execute("UPDATE searches SET status = 'error', error = ?, finished_at = ? WHERE id = ?", (message, now_iso(), search_id))
@@ -267,8 +272,8 @@ def find_result_emails(search_id):
     execute(
         "UPDATE search_results SET lookup_status = 'done', "
         "email_candidates = (SELECT COALESCE(l.email_candidates, '[]') FROM leads l WHERE l.id = search_results.lead_id) "
-        "WHERE search_id = ? AND lead_id IN (SELECT id FROM leads WHERE email_candidates IS NOT NULL "
-        "OR email_status != 'missing')", (search_id,))
+        "WHERE search_id = ? AND lead_id IN (SELECT id FROM leads WHERE (email_candidates IS NOT NULL "
+        "OR email_status != 'missing') AND COALESCE(search_id, 0) != ?)", (search_id, search_id))
     execute(
         "UPDATE search_results SET lookup_status = 'pending' WHERE search_id = ? AND lookup_status IS NULL "
         "AND website IS NOT NULL AND website != '' AND skip_reason IS NULL", (search_id,))
@@ -343,7 +348,7 @@ def find_result_emails(search_id):
                     enrich.apply_candidates(lead["id"], contacts, user_id=None)
 
 
-def import_results(search_id, result_ids, user_id, owner_id=None):
+def import_results(search_id, result_ids, user_id, owner_id=None, log=True):
     """Turn selected search results into leads. Returns the new lead ids."""
     search = query("SELECT * FROM searches WHERE id = ?", (search_id,), one=True)
     if not result_ids:
@@ -378,14 +383,10 @@ def import_results(search_id, result_ids, user_id, owner_id=None):
         conn.execute("UPDATE search_results SET lead_id = ? WHERE id = ?", (lead_id, r["id"]))
         if r["lookup_status"] in ("done", "deep"):  # "deep": a closer look is still running; it updates the lead after
             looked_up.append((lead_id, json.loads(r["email_candidates"] or "[]")))
-        activity.log(
-            lead_id,
-            "created",
-            f"Added from a search within {search['radius_miles']:g} mi of {search['location_query']} "
-            f"({r['distance_miles']} mi away)",
-            user_id=user_id,
-            commit=False,
-        )
+        if log:
+            activity.log(lead_id, "created",
+                         f"Added from a search within {search['radius_miles']:g} mi of {search['location_query']} "
+                         f"({r['distance_miles']} mi away)", user_id=user_id, commit=False)
         created.append(lead_id)
     conn.commit()
     # The search already read their websites: copy over the contacts it found.

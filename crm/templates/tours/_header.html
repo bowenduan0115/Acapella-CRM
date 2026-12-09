@@ -1,0 +1,17 @@
+{% from "_macros.html" import tour_dates %}
+<div class="page-head">
+  <div>
+    <p class="small muted mb0"><a href="{{ url_for('tours.index') }}">Tours</a> ›</p>
+    <h1>{{ tour.name }}{% if tour.archived %} <span class="badge gray">archived</span>{% endif %}</h1>
+    <p class="muted mb0">{{ tour_dates(tour) or 'No dates yet' }}{% if tour.notes %} · {{ tour.notes | truncate(120) }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn ghost small" href="{{ url_for('tours.edit', tour_id=tour.id) }}">Edit tour</a>
+  </div>
+</div>
+<nav class="tabs">
+  <a href="{{ url_for('tours.detail', tour_id=tour.id) }}" class="{{ 'active' if tab == 'stops' }}"><span class="step-no">1</span>Stops</a>
+  <a href="{{ url_for('tours.venues', tour_id=tour.id) }}" class="{{ 'active' if tab == 'venues' }}"><span class="step-no">2</span>Venues<span class="count">{{ counts.venues }}</span></a>
+  <a href="{{ url_for('tours.outreach', tour_id=tour.id) }}" class="{{ 'active' if tab == 'outreach' }}"><span class="step-no">3</span>Reach out{% set todo = counts.reply + counts.ready %}{% if todo %}<span class="count">{{ todo }}</span>{% endif %}</a>
+  <a href="{{ url_for('tours.schedule', tour_id=tour.id) }}" class="{{ 'active' if tab == 'schedule' }}"><span class="step-no">4</span>Schedule<span class="count">{{ counts.gigs }}</span></a>
+</nav>

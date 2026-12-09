@@ -48,7 +48,7 @@
           {% else %}error: {{ e.stop_reason }}{% endif %}</span></td></tr>
         {% endfor %}
       </table>
-      {% else %}<p class="empty small">No leads yet. Enroll them from the <a href="{{ url_for('leads.index') }}">Leads</a> page.</p>{% endif %}
+      {% else %}<p class="empty small">Nobody yet. Start it from a tour's Reach out tab, or from the <a href="{{ url_for('leads.index') }}">Venues</a> list.</p>{% endif %}
     </div>
   </div>
 </div>

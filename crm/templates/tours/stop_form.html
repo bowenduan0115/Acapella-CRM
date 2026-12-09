@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Edit stop{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="small muted mb0"><a href="{{ url_for('tours.detail', tour_id=tour.id) }}">{{ tour.name }}</a> ›</p><h1>Edit stop</h1></div></div>
+<form class="panel" method="post" style="max-width:720px">
+  {{ csrf_field() }}
+  <div class="field"><label>Where</label><input type="text" name="place" required value="{{ stop.place }}">
+    <div class="hint">Changing this doesn't search again. To look further out, use “Search wider” on the tour page.</div></div>
+  <div class="row">
+    <div class="field"><label>From</label><input type="date" name="start_date" value="{{ stop.start_date or '' }}"></div>
+    <div class="field"><label>To</label><input type="date" name="end_date" value="{{ stop.end_date or '' }}"></div>
+  </div>
+  <div class="field"><label>Venue types for wider searches</label>
+    <div class="checks">{% for key, label in categories.items() %}<label><input type="checkbox" name="categories" value="{{ key }}" {{ 'checked' if key in chosen }}> {{ label }}</label>{% endfor %}</div></div>
+  <div class="field"><label>Notes <span class="muted">(optional)</span></label><textarea name="notes" rows="3" placeholder="Where you're staying, who's driving…">{{ stop.notes or '' }}</textarea></div>
+  <button class="btn">Save stop</button>
+  <a class="btn ghost" href="{{ url_for('tours.detail', tour_id=tour.id) }}">Cancel</a>
+</form>
+<form method="post" action="{{ url_for('tours.delete_stop', tour_id=tour.id, stop_id=stop.id) }}" class="panel" style="max-width:720px">
+  {{ csrf_field() }}
+  <h3>Remove this stop</h3>
+  <label class="inline"><input type="checkbox" name="remove_venues" value="1" checked> Also take its venues off the tour (venues you've already contacted or booked stay)</label>
+  <p class="mt mb0"><button class="btn danger small" data-confirm="Remove the stop {{ stop.place }}?">Remove stop</button></p>
+</form>
+{% endblock %}

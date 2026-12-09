@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Find leads{% endblock %}
+{% block title %}Search an area{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Find leads</h1><p class="muted mb0">Search free OpenStreetMap data for venues within a radius, then pick which ones to add.</p></div></div>
+<div class="page-head"><div><h1>Search an area</h1><p class="muted mb0">Find venues around any place and pick which to add. Planning a trip? <a href="{{ url_for('tours.index') }}">Add stops to a tour</a> instead: venues join it by themselves.</p></div></div>
 
 <form class="panel" method="post">
   {{ csrf_field() }}

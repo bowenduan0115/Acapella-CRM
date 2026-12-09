@@ -14,6 +14,7 @@ from ..auth import active_users, is_admin, login_required
 from ..constants import HUMAN_STATUSES, LEAD_CATEGORIES, LEAD_STATUSES, category_label, status_label
 from ..db import execute, get_db, now_iso, query, scalar
 from ..enrich import enrich_lead, enrich_many, stored_candidates
+from ..gigs import lead_gigs
 from ..jobs import submit
 from ..mailer import MERGE_FIELDS, SendError, merge_context, render, send_to_lead, thread_for_reply
 from ..outreach import enroll_leads, stop_enrollments
@@ -242,6 +243,7 @@ def detail(lead_id):
         reply_subject=reply_subject, merge_fields=MERGE_FIELDS,
         candidates=stored_candidates(lead),
         lead_tour_list=tours_by_lead([lead_id]).get(lead_id, []), tours=all_tours(),
+        gigs=lead_gigs(lead_id), today=local_today(),
     )
 
 
@@ -305,7 +307,10 @@ def change_status(lead, new_status):
 @bp.route("/<int:lead_id>/status", methods=["POST"])
 @login_required
 def set_status(lead_id):
-    change_status(_get_lead(lead_id), request.form.get("status"))
+    new_status = request.form.get("status")
+    if change_status(_get_lead(lead_id), new_status) and new_status == "booked" and not lead_gigs(lead_id):
+        flash("Marked booked. Add the date under “Gigs” so it's on the schedule.", "success")
+        return redirect(url_for("leads.detail", lead_id=lead_id) + "#gigs")
     return redirect(url_for("leads.detail", lead_id=lead_id))
 
 

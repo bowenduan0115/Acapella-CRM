@@ -222,12 +222,57 @@ ALTER TABLE search_results ADD COLUMN contact_form_url TEXT;
 ALTER TABLE leads ADD COLUMN contact_form_url TEXT;
 """
 
+# Tours are planned as stops (a place, dates, how far around it to look). Adding a
+# stop searches around it and its venues join the tour by themselves; venues taken
+# off a tour are remembered so a wider search doesn't put them back. Booked
+# performances are gigs, with a date and time, so a tour has a schedule.
+MIGRATION_5 = """
+CREATE TABLE tour_stops (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tour_id INTEGER NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
+    place TEXT NOT NULL,                   -- what was typed, e.g. "Hartford, CT"
+    start_date TEXT,                       -- YYYY-MM-DD
+    end_date TEXT,
+    radius_miles REAL NOT NULL DEFAULT 10,
+    categories TEXT NOT NULL DEFAULT '[]', -- JSON list of venue types
+    notes TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX idx_tour_stops_tour ON tour_stops(tour_id);
+
+ALTER TABLE searches ADD COLUMN stop_id INTEGER REFERENCES tour_stops(id) ON DELETE SET NULL;
+ALTER TABLE lead_tours ADD COLUMN stop_id INTEGER REFERENCES tour_stops(id) ON DELETE SET NULL;
+
+CREATE TABLE tour_exclusions (
+    tour_id INTEGER NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    removed_at TEXT NOT NULL,
+    PRIMARY KEY (tour_id, lead_id)
+);
+
+CREATE TABLE gigs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    tour_id INTEGER REFERENCES tours(id) ON DELETE SET NULL,
+    stop_id INTEGER REFERENCES tour_stops(id) ON DELETE SET NULL,
+    gig_date TEXT NOT NULL,                -- YYYY-MM-DD
+    start_time TEXT,                       -- HH:MM
+    end_time TEXT,
+    notes TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX idx_gigs_date ON gigs(gig_date);
+CREATE INDEX idx_gigs_tour ON gigs(tour_id);
+"""
+
 # Append new migrations here: (version_number, sql). Never edit old ones.
 MIGRATIONS = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
     (4, MIGRATION_4),
+    (5, MIGRATION_5),
 ]
 
 

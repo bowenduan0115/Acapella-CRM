@@ -1,77 +1,91 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, activity_item with context %}
-{% block title %}Dashboard{% endblock %}
+{% from "_macros.html" import status_badge, activity_item, tour_dates with context %}
+{% block title %}Today{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Hi, {{ g.user.name.split()[0] }}</h1><p class="muted mb0">Here's where outreach stands.</p></div>
+  <div><h1>Hi, {{ g.user.name.split()[0] }}</h1><p class="muted mb0">{{ today | localdate }}</p></div>
   <div class="actions">
-    <a class="btn secondary" href="{{ url_for('leads.new') }}">＋ Add lead</a>
-    <a class="btn" href="{{ url_for('sourcing.index') }}">⌖ Find leads</a>
+    <a class="btn" href="{{ url_for('tours.new') }}">＋ New tour</a>
   </div>
 </div>
 
-<div class="stats">
-  <div class="stat"><div class="num"><a href="{{ url_for('leads.index') }}">{{ stats.total }}</a></div><div class="lbl">Total leads</div></div>
-  <div class="stat"><div class="num">{{ stats.sent_week }}</div><div class="lbl">Emails sent (7 days)</div></div>
-  <div class="stat"><div class="num">{{ stats.replies_week }}</div><div class="lbl">Replies (7 days)</div></div>
-  <div class="stat"><div class="num">{{ stats.reply_rate ~ '%' if stats.reply_rate is not none else '—' }}</div><div class="lbl">Reply rate (all time)</div></div>
-  <div class="stat"><div class="num">{{ stats.active_sequences }}</div><div class="lbl">In active campaigns</div></div>
-  <div class="stat"><div class="num"><a href="{{ url_for('leads.index', email='missing', status='new') }}">{{ stats.needs_email }}</a></div><div class="lbl">Need an email</div></div>
-</div>
-
+{% if not tours and not stats.total %}
 <div class="panel">
-  <div class="panel-head"><h2 class="mb0">Pipeline</h2><a class="small" href="{{ url_for('leads.index') }}">All leads →</a></div>
-  <div class="pipeline">
-    {% for key, label, color, n in pipeline %}
-    <a href="{{ url_for('leads.index', status=key) }}"><span class="num">{{ n }}</span><span class="lbl">{{ label }}</span></a>
-    {% endfor %}
+  <h2>How it works</h2>
+  <ol class="mb0">
+    <li><strong>Plan a tour</strong> and add its stops (cities and dates). Venues around each stop are found for you, with their emails where the website lists one.</li>
+    <li><strong>Reach out</strong>: start an email sequence for venues with an email, and call the rest from the call list.</li>
+    <li><strong>Book</strong>: when a venue says yes, add the gig. Your schedule fills in, ready for your calendar.</li>
+  </ol>
+  <p class="mt mb0"><a class="btn" href="{{ url_for('tours.new') }}">＋ Plan your first tour</a></p>
+</div>
+{% endif %}
+
+<div class="today-grid">
+  <div class="panel bucket urgent">
+    <div class="panel-head"><h2 class="mb0">↩ Replies to answer</h2>{% if replies %}<a class="small" href="{{ url_for('leads.index', status='replied') }}">All →</a>{% endif %}</div>
+    {% for l in replies %}
+    <div class="venue-line"><div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+      <span class="sub">{{ l.contact_name ~ ' · ' if l.contact_name }}replied {{ l.last_reply_at | reltime }}{{ ' · ' ~ l.owner_name if l.owner_name }}</span></div></div>
+    {% else %}<p class="muted mb0">No replies waiting. 🎶</p>{% endfor %}
+  </div>
+
+  <div class="panel bucket call">
+    <div class="panel-head"><h2 class="mb0">⏰ Due today</h2><a class="small" href="{{ url_for('leads.index', due=1, sort='follow_up') }}">All →</a></div>
+    {% for l in due %}
+    <div class="venue-line"><div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ '☎' if l.needs_call else '✉' }} {{ l.name }}</strong></a>
+      <span class="sub">{% if l.needs_call and l.phone %}<a href="tel:{{ l.phone }}">{{ l.phone }}</a> · {% endif %}{{ status_badge(l.status) }}{{ ' · ' ~ l.owner_name if l.owner_name }}</span></div>
+      <span class="small nowrap" style="{{ 'color:#b91c1c' if l.next_follow_up < today }}">{{ 'overdue' if l.next_follow_up < today else 'today' }}</span></div>
+    {% else %}<p class="muted mb0">No call-backs or follow-ups due.</p>{% endfor %}
+    {% if to_call %}<p class="small mt mb0"><a href="{{ url_for('calls.index') }}">☎ {{ to_call }} venue{{ 's' if to_call != 1 }} to call</a> (no email found)</p>{% endif %}
+  </div>
+
+  <div class="panel bucket done">
+    <div class="panel-head"><h2 class="mb0">🎤 Coming up</h2><a class="small" href="{{ url_for('gigs.index') }}">All gigs →</a></div>
+    {% for gg in gigs %}{% with show_tour=true %}{% include "_gig_row.html" %}{% endwith %}
+    {% else %}<p class="muted mb0">No gigs booked yet.</p>{% endfor %}
   </div>
 </div>
 
-<div class="two-col">
-  <div>
-    <div class="panel">
-      <div class="panel-head"><h2 class="mb0">Replies waiting on us</h2><a class="small" href="{{ url_for('leads.index', status='replied') }}">See all →</a></div>
-      {% if new_replies %}
-      <table>
-        {% for l in new_replies %}
-        <tr><td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">replied {{ l.last_reply_at | reltime }}</span></td>
-            <td class="right muted small">{{ l.owner_name or 'Unassigned' }}</td></tr>
-        {% endfor %}
-      </table>
-      {% else %}<p class="muted mb0">No unanswered replies. 🎶</p>{% endif %}
+{% if tours %}
+<h2 class="mt">Tours</h2>
+<div class="grid-2">
+  {% for t in tours %}
+  <div class="panel">
+    <div class="panel-head"><h3 class="mb0"><a href="{{ url_for('tours.detail', tour_id=t.id) }}">🗺 {{ t.name }}</a></h3><span class="small muted">{{ tour_dates(t) }}</span></div>
+    <div class="funnel">
+      <span><strong>{{ t.venues }}</strong>venues</span><span><strong>{{ t.contacted }}</strong>contacted</span>
+      <span><strong>{{ t.replied }}</strong>replied</span><span><strong>{{ t.booked }}</strong>booked</span>
     </div>
-
-    <div class="panel">
-      <div class="panel-head"><h2 class="mb0">Follow-ups due</h2><a class="small" href="{{ url_for('leads.index', due=1, sort='follow_up') }}">See all →</a></div>
-      {% if follow_ups %}
-      <table>
-        {% for l in follow_ups %}
-        <tr><td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ status_badge(l.status) }} · {{ l.owner_name or 'Unassigned' }}</span></td>
-            <td class="right nowrap {{ 'muted' if l.next_follow_up == today }}" style="{{ 'color:#b91c1c' if l.next_follow_up < today }}">{{ l.next_follow_up | localdate }}</td></tr>
-        {% endfor %}
-      </table>
-      {% else %}<p class="muted mb0">Nothing due. Set reminders from any lead's page.</p>{% endif %}
-    </div>
+    <p class="small mt mb0">
+      {% if not t.stops %}Next: <a href="{{ url_for('tours.detail', tour_id=t.id) }}">add its first stop</a>
+      {% elif t.ready %}Next: <a href="{{ url_for('tours.outreach', tour_id=t.id) }}"><strong>{{ t.ready }}</strong> venue{{ 's' if t.ready != 1 }} ready to email →</a>
+      {% else %}<a href="{{ url_for('tours.outreach', tour_id=t.id) }}">Reach out →</a> · <a href="{{ url_for('tours.schedule', tour_id=t.id) }}">Schedule →</a>{% endif %}
+    </p>
   </div>
+  {% endfor %}
+</div>
+{% elif ready %}
+<p class="panel"><strong>{{ ready }}</strong> venue{{ 's' if ready != 1 }} with an email {{ 'haven’t' if ready != 1 else 'hasn’t' }} been contacted. <a href="{{ url_for('leads.index', email='has', status='new') }}">See them →</a></p>
+{% endif %}
 
-  <div>
-    <div class="panel">
-      <h2>System status</h2>
-      <dl class="kv small">
-        <dt>Sending</dt><dd>{% if DRY_RUN %}<span class="badge amber">Dry run</span>{% elif smtp_ok %}<span class="badge green">Connected</span>{% else %}<span class="badge red">Not set up</span>{% endif %}</dd>
-        <dt>Reply tracking</dt><dd>{% if imap_ok %}<span class="badge green">Connected</span>{% else %}<span class="badge amber">Not set up</span>{% endif %}</dd>
-        {% for job, label in [('check_inbox', 'Inbox checked'), ('send_emails', 'Send run')] %}
-        <dt>{{ label }}</dt><dd>{% if runs[job] %}{{ runs[job].started_at | reltime }} <span class="muted">— {{ runs[job].detail }}</span>{% else %}<span class="muted">not yet</span>{% endif %}</dd>
-        {% endfor %}
-      </dl>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><h2 class="mb0">Recent activity</h2><a class="small" href="{{ url_for('dashboard.activity_feed') }}">All →</a></div>
-      {% if recent %}
-      <ul class="timeline">{% for a in recent %}{{ activity_item(a, show_lead=true) }}{% endfor %}</ul>
-      {% else %}<p class="muted mb0">Nothing yet. Start by finding some leads.</p>{% endif %}
-    </div>
-  </div>
+<div class="two-col mt">
+  <details class="panel">
+    <summary><strong>Recent activity</strong> <span class="small muted">· {{ stats.sent_week }} emails sent, {{ stats.replies_week }} replies, {{ stats.calls_week }} calls this week</span></summary>
+    {% if recent %}<ul class="timeline mt">{% for a in recent %}{{ activity_item(a, show_lead=true) }}{% endfor %}</ul>
+    <a class="small" href="{{ url_for('dashboard.activity_feed') }}">Everything →</a>
+    {% else %}<p class="muted mb0">Nothing yet.</p>{% endif %}
+  </details>
+  <details class="panel small" {{ 'open' if not smtp_ok or not imap_ok }}>
+    <summary><strong>Email connection</strong>
+      {% if DRY_RUN %}<span class="badge amber">dry run</span>{% elif smtp_ok %}<span class="badge green">sending</span>{% else %}<span class="badge red">not set up</span>{% endif %}
+      {% if imap_ok %}<span class="badge green">reading replies</span>{% else %}<span class="badge amber">replies not tracked</span>{% endif %}</summary>
+    <dl class="kv mt">
+      {% for job, label in [('check_inbox', 'Inbox checked'), ('send_emails', 'Send run')] %}
+      <dt>{{ label }}</dt><dd>{% if runs[job] %}{{ runs[job].started_at | reltime }} <span class="muted">· {{ runs[job].detail }}</span>{% else %}<span class="muted">not yet</span>{% endif %}</dd>
+      {% endfor %}
+    </dl>
+    {% if g.user.role == 'admin' and (not smtp_ok or not imap_ok) %}<a href="{{ url_for('settings.email') }}">Set up email →</a>{% endif %}
+  </details>
 </div>
 {% endblock %}

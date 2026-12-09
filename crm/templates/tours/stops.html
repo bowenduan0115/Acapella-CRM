@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tour_dates %}
+{% block title %}{{ tour.name }}{% endblock %}
+{% block content %}
+{% include "tours/_header.html" %}
+{% if searching %}<div data-autorefresh="8"></div>{% endif %}
+
+{% macro stop_fields(chosen, radius) %}
+  <div class="row">
+    <div class="field" style="flex:3"><label>Where</label><input type="text" name="place" required placeholder="City, address or ZIP, e.g. Hartford, CT"></div>
+    <div class="field" style="flex:1.2"><label>From <span class="muted">(optional)</span></label><input type="date" name="start_date"></div>
+    <div class="field" style="flex:1.2"><label>To <span class="muted">(optional)</span></label><input type="date" name="end_date"></div>
+    <div class="field" style="flex:1"><label>Within (miles)</label><input type="number" name="radius" min="0.5" max="{{ max_radius }}" step="0.5" value="{{ '%g' % radius }}"></div>
+  </div>
+  <div class="field">
+    <label>Look for</label>
+    <div class="checks">
+      {% for key, label in categories.items() %}
+      <label><input type="checkbox" name="categories" value="{{ key }}" {{ 'checked' if key in chosen }}> {{ label }}</label>
+      {% endfor %}
+    </div>
+  </div>
+{% endmacro %}
+
+{% if not stops %}
+<form class="panel" method="post" action="{{ url_for('tours.add_stop', tour_id=tour.id) }}">
+  {{ csrf_field() }}
+  <h2>Add the first stop</h2>
+  <p class="muted">Where will you be? We'll find venues around it, add them to this tour, and look up their emails. Add more stops for each city on the trip.</p>
+  {{ stop_fields(default_categories, default_radius) }}
+  <button class="btn">＋ Add stop and find venues</button>
+</form>
+{% else %}
+<div class="panel tight">
+  {% for s in stops %}
+  <div class="stop-card">
+    <div>
+      <h3>📍 {{ s.place }}</h3>
+      <div class="facts">
+        {{ tour_dates(s) or 'No dates' }} · within {{ '%g' % s.radius_miles }} mi ·
+        {% for c in s.categories | fromjson %}{{ categories.get(c, c) }}{{ ', ' if not loop.last }}{% endfor %}
+      </div>
+      <div class="facts mt">
+        {% if s.search_status in ('pending', 'running') %}
+          <span class="spinner"></span> Finding venues…
+        {% elif s.search_status == 'error' %}
+          <span class="badge red">Search failed</span> {{ s.search_error }}
+        {% else %}
+          <a href="{{ url_for('tours.venues', tour_id=tour.id, stop=s.id) }}"><strong>{{ s.venues }}</strong> venue{{ 's' if s.venues != 1 }}</a>
+          · <strong>{{ s.with_email }}</strong> with an email
+          {% if s.booked %} · <strong>{{ s.booked }}</strong> booked{% endif %}
+          {% if s.search_status == 'finding_emails' %}
+            · <span class="spinner"></span> looking up emails{% if s.emails_total %} ({{ s.emails_checked }} of {{ s.emails_total }}){% endif %}…
+          {% endif %}
+        {% endif %}
+      </div>
+      {% if s.notes %}<div class="facts mt">{{ s.notes }}</div>{% endif %}
+    </div>
+    <div class="stop-actions">
+      {% if s.search_status == 'error' %}
+      <form class="inline-form" method="post" action="{{ url_for('tours.retry_stop', tour_id=tour.id, stop_id=s.id) }}">{{ csrf_field() }}<button class="btn small">Try again</button></form>
+      {% elif s.search_status in ('done', 'finding_emails') %}
+      <form class="wider" method="post" action="{{ url_for('tours.search_wider', tour_id=tour.id, stop_id=s.id) }}" title="Search further out; new venues join the tour, ones you removed stay off">
+        {{ csrf_field() }}
+        <select name="radius">
+          {% for extra in [5, 10, 25] %}{% set r = s.radius_miles + extra %}{% if r <= max_radius %}<option value="{{ r }}">{{ '%g' % r }} mi</option>{% endif %}{% endfor %}
+        </select>
+        <button class="btn secondary small">⤢ Search wider</button>
+      </form>
+      {% endif %}
+      <a class="btn ghost small" href="{{ url_for('tours.edit_stop', tour_id=tour.id, stop_id=s.id) }}">Edit</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<details class="panel" {{ 'open' if stops|length < 2 }}>
+  <summary><strong>＋ Add another stop</strong></summary>
+  <form method="post" action="{{ url_for('tours.add_stop', tour_id=tour.id) }}" class="mt">
+    {{ csrf_field() }}
+    {{ stop_fields(default_categories, default_radius) }}
+    <button class="btn">Add stop and find venues</button>
+  </form>
+</details>
+<p class="small muted">Venues found around each stop join the tour by themselves (chains, closed places and the like are skipped). Take any off from the <a href="{{ url_for('tours.venues', tour_id=tour.id) }}">Venues</a> tab. Next: <a href="{{ url_for('tours.outreach', tour_id=tour.id) }}">reach out →</a></p>
+{% endif %}
+{% endblock %}

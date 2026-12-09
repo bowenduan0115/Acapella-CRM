@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Gigs{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Gigs</h1><p class="muted mb0">Everything booked, across all tours.</p></div>
+  <div class="actions">{% if gigs or past %}<a class="btn secondary" href="{{ url_for('gigs.calendar') }}">📅 Add to calendar (.ics)</a>{% endif %}</div>
+</div>
+<div class="panel">
+  <h2>Coming up</h2>
+  {% for gg in gigs %}{% with show_tour=true %}{% include "_gig_row.html" %}{% endwith %}
+  {% else %}<p class="muted mb0">Nothing coming up. Book a gig from a tour's Schedule tab or any venue's page.</p>{% endfor %}
+</div>
+{% if past %}
+<details class="panel">
+  <summary><strong>Past gigs ({{ past|length }})</strong></summary>
+  {% for gg in past %}
+  <div class="venue-line"><a href="{{ url_for('leads.detail', lead_id=gg.lead_id) }}">{{ gg.venue }}</a><span class="small muted">{{ gg.gig_date | localdate }}{% if gg.tour_name %} · {{ gg.tour_name }}{% endif %}</span></div>
+  {% endfor %}
+</details>
+{% endif %}
+{% endblock %}

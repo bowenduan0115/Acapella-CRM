@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, email_badge, tour_dates with context %}
+{% block title %}Venues · {{ tour.name }}{% endblock %}
+{% block content %}
+{% include "tours/_header.html" %}
+
+<div class="filters panel">
+  <div class="chips">
+    {% for key, label in show_filters.items() %}
+    <a class="btn small {{ '' if show == key else 'ghost' }}" href="{{ url_for('tours.venues', tour_id=tour.id, show=key, stop=stop_filter or None, category=category or None) }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <form method="get" class="filters" style="margin:0;padding:0;border:0;box-shadow:none;background:none">
+    <input type="hidden" name="show" value="{{ show }}">
+    {% if stops|length > 1 %}<select name="stop" onchange="this.form.submit()"><option value="">Every stop</option>
+      {% for s in stops %}<option value="{{ s.id }}" {{ 'selected' if stop_filter == s.id }}>{{ s.place }}</option>{% endfor %}</select>{% endif %}
+    {% if venue_categories|length > 1 %}<select name="category" onchange="this.form.submit()"><option value="">Every type</option>
+      {% for c in venue_categories %}<option value="{{ c }}" {{ 'selected' if category == c }}>{{ category_label(c) }}</option>{% endfor %}</select>{% endif %}
+    <noscript><button class="btn secondary small">Filter</button></noscript>
+  </form>
+</div>
+
+<form class="panel tight" method="post" action="{{ url_for('leads.bulk') }}">
+  {{ csrf_field() }}
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+  <div class="bulkbar">
+    <strong class="small" data-selected-count=".lead-check"></strong>
+    <select name="action" data-bulk-action>
+      <option value="">With selected…</option>
+      <option value="tour_remove">Take off this tour</option>
+      <option value="find_emails">Look for emails again</option>
+      <option value="assign">Assign to</option>
+      <option value="status">Change status</option>
+    </select>
+    <input type="hidden" name="tour_id" value="{{ tour.id }}">
+    <select name="owner_id" data-for-action="assign" hidden><option value="me">Me</option><option value="">Nobody</option>
+      {% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
+    <select name="status" data-for-action="status" hidden>{% for k, v in LEAD_STATUSES.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
+    <button class="btn small">Apply</button>
+    <span class="small muted" style="margin-left:auto">{{ shown }} of {{ counts.venues }} venue{{ 's' if counts.venues != 1 }}</span>
+  </div>
+  {% if by_stop %}
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th style="width:28px"><input type="checkbox" data-select-all=".lead-check"></th><th>Venue</th><th>Who to contact</th><th>Status</th><th style="width:36px"></th></tr></thead>
+    {% for stop, rows in by_stop %}
+    <tbody>
+      {% if by_stop|length > 1 or not stop %}<tr><td colspan="5" style="background:#fbfaf8"><strong>{{ '📍 ' ~ stop.place if stop else 'Not tied to a stop' }}</strong> <span class="muted small">{{ tour_dates(stop) if stop }} · {{ rows|length }}</span></td></tr>{% endif %}
+      {% for l in rows %}
+      <tr class="{{ 'dim' if l.status in ('not_interested', 'do_not_contact') }}">
+        <td><input type="checkbox" class="lead-check" name="ids" value="{{ l.id }}"></td>
+        <td><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+          <span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if l.owner_name %} · 👤 {{ l.owner_name }}{% endif %}</span></td>
+        <td class="small">
+          {% if l.email and l.email_status != 'bounced' and not l.opted_out %}✉ {{ l.email }}
+          {% else %}{{ email_badge(l) }}{% if l.phone %} ☎ {{ l.phone }}{% endif %}{% if l.contact_form_url %} · <a href="{{ l.contact_form_url | safe_url }}" target="_blank" rel="noopener">form ↗</a>{% endif %}{% endif %}
+          {% if l.contact_name or l.contact_role %}<span class="sub">{{ [l.contact_name, l.contact_role] | select | join(', ') }}</span>{% endif %}
+        </td>
+        <td>{{ status_badge(l.status) }}{% if l.gig_date %}<span class="sub">🎤 {{ l.gig_date | localdate }}</span>{% elif l.emailing %}<span class="sub">▶ emailing</span>{% endif %}</td>
+        <td><button class="x-btn" title="Take off this tour" formaction="{{ url_for('tours.remove_venue', tour_id=tour.id, lead_id=l.id) }}">✕</button></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+  </div>
+  {% elif counts.venues %}
+  <p class="empty">No venues match. <a href="{{ url_for('tours.venues', tour_id=tour.id) }}">Show all</a></p>
+  {% else %}
+  <p class="empty">No venues yet. <a href="{{ url_for('tours.detail', tour_id=tour.id) }}">Add a stop</a> and venues around it will show up here.</p>
+  {% endif %}
+</form>
+
+<p class="small muted">Missing a place? <a href="{{ url_for('leads.new', tour=tour.id) }}">Add a venue by hand</a> or <a href="{{ url_for('tours.add_by_location', tour_id=tour.id) }}">add venues you already have, by location</a>.</p>
+{% if excluded %}
+<details class="panel small">
+  <summary>{{ excluded|length }} venue{{ 's' if excluded|length != 1 }} taken off this tour (they won't come back on a wider search)</summary>
+  {% for e in excluded %}
+  <div class="venue-line">
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=e.id) }}">{{ e.name }}</a>{% if e.city %} <span class="muted">· {{ e.city }}</span>{% endif %}</div>
+    <form class="inline-form" method="post" action="{{ url_for('tours.restore_venue', tour_id=tour.id, lead_id=e.id) }}">{{ csrf_field() }}<button class="btn ghost small">Put back</button></form>
+  </div>
+  {% endfor %}
+</details>
+{% endif %}
+{% endblock %}

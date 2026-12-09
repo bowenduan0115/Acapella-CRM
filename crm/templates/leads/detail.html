@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="small muted mb0"><a href="{{ url_for('leads.index') }}">← Leads</a></p>
+    <p class="small muted mb0">{% if lead_tour_list %}<a href="{{ url_for('tours.venues', tour_id=lead_tour_list[0].id) }}">← {{ lead_tour_list[0].name }}</a>{% else %}<a href="{{ url_for('leads.index') }}">← Venues</a>{% endif %}</p>
     <h1>{{ lead.name }}</h1>
     <p class="muted mb0">{{ category_label(lead.category) }}{% if lead.city %} · {{ lead.city }}{% if lead.state %}, {{ lead.state }}{% endif %}{% endif %}
       · {{ status_badge(lead.status) }} {{ email_badge(lead) }}</p>
@@ -19,7 +19,7 @@
   </div>
 </div>
 
-{% if lead.opted_out %}<div class="flash error">This lead opted out of email. Don't contact them by email again.</div>{% endif %}
+{% if lead.opted_out %}<div class="flash error">This venue opted out of email. Don't contact them by email again.</div>{% endif %}
 
 <div class="two-col">
   <div>
@@ -57,7 +57,7 @@
     <div class="panel" id="compose">
       <h2>Write an email</h2>
       {% if lead.opted_out %}
-        <p class="muted mb0">Email is disabled because this lead opted out.</p>
+        <p class="muted mb0">Email is disabled because this venue opted out.</p>
       {% elif not lead.email %}
         <p class="muted mb0">Add an email address first (Edit, or “Find email” on the right).</p>
       {% else %}
@@ -78,7 +78,7 @@
         <div class="field"><label>Message</label><textarea name="body" required rows="9"></textarea>
           <div class="hint">Merge fields work here too: <span class="chips" style="display:inline-flex">{% for f in merge_fields %}<button class="chip" data-insert="{{ '{{' ~ f ~ '}}' }}">{{ '{{' ~ f ~ '}}' }}</button>{% endfor %}</span>
           An unsubscribe footer is added automatically.</div></div>
-        <label class="inline small"><input type="checkbox" name="stop_sequence" value="1" checked> Stop any automated follow-ups for this lead</label>
+        <label class="inline small"><input type="checkbox" name="stop_sequence" value="1" checked> Stop any automated follow-ups for this venue</label>
         <div class="mt"><button class="btn">{{ 'Record email (dry run)' if DRY_RUN else 'Send email' }}</button></div>
       </form>
       {% endif %}
@@ -96,6 +96,30 @@
   </div>
 
   <div>
+    <div class="panel {{ 'bucket done' if lead.status == 'booked' }}" id="gigs">
+      <div class="panel-head"><h2 class="mb0">🎤 Gigs</h2></div>
+      {% for gg in gigs %}
+      <div class="venue-line"><span><strong>{{ gg.gig_date | localdate }}</strong>{% if gg.start_time %} · {{ gg.start_time | clock }}{% if gg.end_time %}–{{ gg.end_time | clock }}{% endif %}{% endif %}
+        {% if gg.tour_name %}<span class="small muted"> · {{ gg.tour_name }}</span>{% endif %}{% if gg.notes %}<span class="sub small muted" style="display:block">{{ gg.notes }}</span>{% endif %}</span>
+        <form class="inline-form" method="post" action="{{ url_for('gigs.delete', gig_id=gg.id) }}">{{ csrf_field() }}<input type="hidden" name="back" value="{{ url_for('leads.detail', lead_id=lead.id) }}#gigs"><button class="x-btn" title="Remove" data-confirm="Remove this gig from the schedule?">✕</button></form></div>
+      {% endfor %}
+      <details {{ 'open' if lead.status in ('negotiating', 'booked') and not gigs }}>
+        <summary class="small"><strong>{{ '＋ Book a gig' if not gigs else '＋ Another date' }}</strong></summary>
+        <form method="post" action="{{ url_for('gigs.new') }}" class="mt">
+          {{ csrf_field() }}
+          <input type="hidden" name="lead_id" value="{{ lead.id }}">
+          <div class="row">
+            <div class="field"><label>Date</label><input type="date" name="gig_date" required min="{{ today }}"></div>
+            <div class="field"><label>Starts</label><input type="time" name="start_time"></div>
+            <div class="field"><label>Ends</label><input type="time" name="end_time"></div>
+          </div>
+          {% if lead_tour_list %}<div class="field"><label>Tour</label><select name="tour_id">{% for t in lead_tour_list %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}<option value="">No tour</option></select></div>{% endif %}
+          <div class="field"><label>Notes <span class="muted">(optional)</span></label><input type="text" name="notes" placeholder="Room, parking, set length, fee…"></div>
+          <button class="btn small">Add to schedule</button> <span class="small muted">Marks the venue booked.</span>
+        </form>
+      </details>
+    </div>
+
     <div class="panel">
       <div class="panel-head"><h2 class="mb0">Details</h2><a class="small" href="{{ url_for('leads.edit', lead_id=lead.id) }}">Edit</a></div>
       <dl class="kv">
@@ -119,7 +143,7 @@
       </form>
       {% endif %}
       {% if candidates | length > 1 or (candidates and candidates[0].email != lead.email) %}
-      <div class="mt small" id="contacts"><strong>Other people found on their site</strong> <span class="muted">(switch any time; the lead keeps one main email)</span>
+      <div class="mt small" id="contacts"><strong>Other people found on their site</strong> <span class="muted">(switch any time; the venue keeps one main email)</span>
         {% for c in candidates if c.email != lead.email %}
         <form class="inline-form" method="post" action="{{ url_for('leads.use_email', lead_id=lead.id) }}">{{ csrf_field() }}<input type="hidden" name="email" value="{{ c.email }}">
           <div>{{ c.email }}{% if c.name or c.role %} <span class="muted">· {{ [c.name, c.role] | select | join(', ') }}</span>{% endif %}
@@ -146,7 +170,7 @@
         <select name="tour_id" style="flex:1">{% for t in available %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
         <button class="btn secondary small" style="flex:0">Add</button>
       </form>
-      {% elif not tours %}<p class="small muted mb0"><a href="{{ url_for('tours.new') }}">Create a tour</a> to group leads by trip.</p>{% endif %}
+      {% elif not tours %}<p class="small muted mb0"><a href="{{ url_for('tours.new') }}">Create a tour</a> to group venues by trip.</p>{% endif %}
     </div>
 
     <div class="panel">
@@ -156,7 +180,7 @@
         <input type="date" name="next_follow_up" value="{{ lead.next_follow_up or '' }}" style="flex:1">
         <button class="btn secondary small" style="flex:0">Save</button>
       </form>
-      <p class="small muted mb0">Shows up on the dashboard on that day. For calls, contact forms and other manual follow-ups.</p>
+      <p class="small muted mb0">Shows up under “Due today” on that day. For calls, contact forms and other manual follow-ups.</p>
     </div>
 
     <div class="panel">
@@ -192,7 +216,7 @@
     {% if g.user.role == 'admin' %}
     <form method="post" action="{{ url_for('leads.delete', lead_id=lead.id) }}">
       {{ csrf_field() }}
-      <button class="btn danger small" data-confirm="Delete {{ lead.name }} and its whole history? This can't be undone.">Delete lead</button>
+      <button class="btn danger small" data-confirm="Delete {{ lead.name }} and its whole history? This can't be undone.">Delete venue</button>
     </form>
     {% endif %}
   </div>

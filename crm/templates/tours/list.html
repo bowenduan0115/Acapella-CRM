@@ -3,35 +3,44 @@
 {% block title %}Tours{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Tours</h1><p class="muted mb0">Group leads by trip. A venue can be on more than one tour.</p></div>
+  <div><h1>Tours</h1><p class="muted mb0">Plan each trip as stops. Venues near each stop are found for you; then reach out and fill the schedule.</p></div>
   <div class="actions"><a class="btn" href="{{ url_for('tours.new') }}">＋ New tour</a></div>
 </div>
-<div class="panel tight">
-  {% if tours %}
-  <div class="table-scroll">
-  <table>
-    <thead><tr><th>Tour</th><th>Stops searched</th><th>Leads</th><th>No email yet</th><th>Contacted</th><th>Replied</th><th>Booked</th><th></th></tr></thead>
-    {% for t in tours %}
-    <tr class="{{ 'dim' if t.archived }}">
-      <td><a href="{{ url_for('leads.index', tour=t.id) }}"><strong>{{ t.name }}</strong></a>{% if t.archived %} <span class="badge gray">archived</span>{% endif %}
-        <span class="sub">{{ tour_dates(t) or 'No dates set' }}{% if t.notes %} · {{ t.notes | truncate(80) }}{% endif %}</span></td>
-      <td>{{ t.stops }}</td>
-      <td><a href="{{ url_for('leads.index', tour=t.id) }}">{{ t.leads }}</a></td>
-      <td>{% if t.no_email %}<a href="{{ url_for('leads.index', tour=t.id, email='missing') }}">{{ t.no_email }}</a>{% else %}0{% endif %}</td>
-      <td>{{ t.contacted }}</td>
-      <td>{{ t.replied }}</td>
-      <td>{% if t.booked %}<a href="{{ url_for('leads.index', tour=t.id, status='booked') }}"><strong>{{ t.booked }}</strong></a>{% else %}0{% endif %}</td>
-      <td class="nowrap small">
-        <a href="{{ url_for('tours.add_by_location', tour_id=t.id) }}">📍 Add by location</a> ·
-        <a href="{{ url_for('tours.edit', tour_id=t.id) }}">Edit</a> ·
-        <form class="inline-form" method="post" action="{{ url_for('tours.archive', tour_id=t.id) }}">{{ csrf_field() }}<button class="btn ghost small">{{ 'Restore' if t.archived else 'Archive' }}</button></form>
-      </td>
-    </tr>
-    {% endfor %}
-  </table>
-  </div>
-  {% else %}<p class="empty">No tours yet. <a href="{{ url_for('tours.new') }}">Create your first tour</a>, then add leads to it.</p>{% endif %}
+{% set active = tours | rejectattr('archived') | list %}
+{% set archived = tours | selectattr('archived') | list %}
+{% if active %}
+<div class="grid-2">
+  {% for t in active %}
+  <a class="panel tour-card" href="{{ url_for('tours.detail', tour_id=t.id) }}">
+    <div class="panel-head"><h2 class="mb0">🗺 {{ t.name }}</h2><span class="small muted">{{ t.stops }} stop{{ 's' if t.stops != 1 }}</span></div>
+    <div class="small muted">{{ tour_dates(t) or 'No dates yet' }}</div>
+    <div class="funnel">
+      <span><strong>{{ t.leads }}</strong>venues</span>
+      <span><strong>{{ t.contacted }}</strong>contacted</span>
+      <span><strong>{{ t.replied }}</strong>replied</span>
+      <span><strong>{{ t.booked }}</strong>booked</span>
+      <span><strong>{{ t.gigs }}</strong>gigs</span>
+    </div>
+    {% if t.leads %}<div class="progress" title="{{ t.contacted }} of {{ t.leads }} contacted"><span style="width:{{ (100 * t.contacted / t.leads) | round }}%"></span></div>{% endif %}
+  </a>
+  {% endfor %}
 </div>
-{% if untoured %}<p class="small muted">{{ untoured }} lead{{ 's' if untoured != 1 }} {{ 'aren’t' if untoured != 1 else 'isn’t' }} on any tour yet. <a href="{{ url_for('leads.index', tour='none') }}">See them</a>, tick the ones you want and choose “Add to tour”.</p>{% endif %}
-<p class="small muted">How it works: create a tour, then on <a href="{{ url_for('sourcing.index') }}">Find leads</a> pick the tour when you search near each stop. Everything you add from that search joins the tour. You can also add existing leads from the <a href="{{ url_for('leads.index') }}">Leads</a> list.</p>
+{% else %}
+<div class="panel empty">
+  <p><strong>No tours yet.</strong></p>
+  <p>A tour is a trip: a few stops (cities), each with dates. Add a stop and we find schools, libraries, retirement communities and more around it, look up who to email, and list who to call.</p>
+  <a class="btn" href="{{ url_for('tours.new') }}">＋ Plan your first tour</a>
+</div>
+{% endif %}
+{% if archived %}
+<details class="panel small">
+  <summary>{{ archived|length }} archived tour{{ 's' if archived|length != 1 }}</summary>
+  {% for t in archived %}
+  <div class="venue-line"><a href="{{ url_for('tours.detail', tour_id=t.id) }}">{{ t.name }}</a>
+    <span><span class="muted">{{ tour_dates(t) }} · {{ t.booked }} booked</span>
+    <form class="inline-form" method="post" action="{{ url_for('tours.archive', tour_id=t.id) }}">{{ csrf_field() }}<button class="btn ghost small">Restore</button></form></span></div>
+  {% endfor %}
+</details>
+{% endif %}
+{% if untoured %}<p class="small muted">{{ untoured }} venue{{ 's' if untoured != 1 }} {{ 'aren’t' if untoured != 1 else 'isn’t' }} on any tour. <a href="{{ url_for('leads.index', tour='none') }}">See them</a>.</p>{% endif %}
 {% endblock %}

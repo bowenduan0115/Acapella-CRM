@@ -175,3 +175,21 @@ document.addEventListener("DOMContentLoaded", () => {
     sync();
   });
 });
+
+// Pages waiting on background work (a tour stop's search) refresh themselves every few
+// seconds, but never while you're filling in a form.
+(function () {
+  const marker = document.querySelector("[data-autorefresh]");
+  if (!marker) return;
+  const seconds = parseInt(marker.dataset.autorefresh, 10) || 8;
+  let typed = false;
+  document.addEventListener("input", () => { typed = true; });
+  function tick() {
+    const active = document.activeElement;
+    const busy = typed || (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) ||
+      document.querySelector("details[open] form input:not([type=hidden]):focus");
+    if (busy) { setTimeout(tick, seconds * 1000); return; }
+    window.location.reload();
+  }
+  setTimeout(tick, seconds * 1000);
+})();

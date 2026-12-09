@@ -11,7 +11,7 @@ def make_tour(client, name="Spring 2027", **fields):
     data.update(fields)
     resp = client.post("/tours/new", data=data)
     assert resp.status_code == 302
-    return int(resp.location.split("tour=")[-1])
+    return int(resp.location.rstrip("/").split("/")[-1])
 
 
 def test_create_edit_and_list_tours(admin, app):
@@ -27,7 +27,7 @@ def test_create_edit_and_list_tours(admin, app):
         t = query("SELECT * FROM tours WHERE id = ?", (tour_id,), one=True)
         assert (t["name"], t["start_date"]) == ("Spring Tour", None)
     page = admin.get(f"/leads/?tour={tour_id}").data.decode()
-    assert "Spring Tour" in page and "No leads on this tour yet" in page
+    assert "Spring Tour" in page and "No venues on this tour yet" in page
 
 
 def test_bulk_add_filter_and_remove(admin, app):
@@ -139,7 +139,7 @@ def test_select_all_matching_leads_across_pages(admin, app):
         make_lead(admin, name=f"CT Venue {i:02}", state="CT", email=f"v{i}@ct.org")
     make_lead(admin, name="Boston Venue", state="MA", email="b@ma.org")
     page = admin.get("/leads/?state=CT&per_page=10").data.decode()
-    assert "Select all 12 matching leads" in page  # 12 matches, only 10 on this page
+    assert "Select all 12 matching venues" in page  # 12 matches, only 10 on this page
     # Only one box ticked, but "all matching" is on: every CT lead (both pages) joins the tour.
     with app.app_context():
         one = scalar("SELECT id FROM leads WHERE state = 'CT' LIMIT 1")

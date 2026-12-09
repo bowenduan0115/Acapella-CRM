@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge with context %}
+{% block title %}Reach out · {{ tour.name }}{% endblock %}
+{% block content %}
+{% include "tours/_header.html" %}
+
+{% if not counts.venues %}
+<p class="panel empty">No venues on this tour yet. <a href="{{ url_for('tours.detail', tour_id=tour.id) }}">Add a stop</a> first.</p>
+{% else %}
+
+{% if buckets.reply %}
+<div class="panel bucket urgent">
+  <div class="panel-head"><div><h2 class="mb0">↩ They replied: answer them</h2><p class="small muted">Automatic follow-ups stopped when they wrote back.</p></div></div>
+  {% for l in buckets.reply %}
+  <div class="venue-line">
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+      <span class="sub">{{ [l.contact_name, l.email] | select | join(' · ') }}{% if l.last_reply_at %} · replied {{ l.last_reply_at | reltime }}{% endif %}</span></div>
+    <div>{{ status_badge(l.status) }} <a class="btn small" href="{{ url_for('leads.detail', lead_id=l.id) }}#conversation">Open</a></div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="panel bucket ready">
+  <div class="panel-head"><div><h2 class="mb0">✉ Ready to email <span class="muted">({{ buckets.ready|length }})</span></h2>
+    <p class="small muted">Have an email and haven't heard from us yet. Pick an email sequence and start; follow-ups go out on their own until someone replies.</p></div></div>
+  {% if buckets.ready %}
+  <form method="post" action="{{ url_for('leads.bulk') }}">
+    {{ csrf_field() }}
+    <input type="hidden" name="action" value="enroll">
+    <input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}">
+    {% if campaigns %}
+    <div class="bulkbar" style="margin:0 -1.25rem;border-top:1px solid var(--line)">
+      <label class="inline small"><input type="checkbox" data-select-all=".ready-check" checked> All</label>
+      <strong class="small" data-selected-count=".ready-check"></strong>
+      <select name="campaign_id" aria-label="Email sequence">{% for c in campaigns %}<option value="{{ c.id }}">{{ c.name }}{% if c.category %} ({{ category_label(c.category) }}){% endif %}</option>{% endfor %}</select>
+      <button class="btn small">▶ Start emailing</button>
+      <a class="small" href="{{ url_for('campaigns.index') }}">Edit emails</a>
+    </div>
+    {% else %}
+    <p class="flash error">Write your email first: <a href="{{ url_for('campaigns.new') }}">create an email sequence</a> (a first email plus follow-ups). Then come back here to send it.</p>
+    {% endif %}
+    {% for l in buckets.ready %}
+    <div class="venue-line">
+      <label class="who inline"><input type="checkbox" class="ready-check" name="ids" value="{{ l.id }}" checked>
+        <span><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a>
+        <span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %} · {{ [l.contact_name, l.contact_role] | select | join(', ') or 'general inbox' }}: {{ l.email }}</span></span></label>
+    </div>
+    {% endfor %}
+  </form>
+  {% else %}<p class="muted small mb0">Nobody waiting to be emailed.{% if counts.nothing or counts.call %} The rest need a call or don't have contact info yet (below).{% endif %}</p>{% endif %}
+</div>
+
+<div class="panel bucket call">
+  <div class="panel-head"><div><h2 class="mb0">☎ Call or use their website <span class="muted">({{ buckets.call|length }})</span></h2>
+    <p class="small muted">No email found, but there's a phone number or a contact form. Calling is often the quickest way in (especially retirement communities: ask for the activities director).</p></div>
+    {% if buckets.call %}<a class="btn small" href="{{ url_for('calls.index', tour=tour.id) }}">Open the call list →</a>{% endif %}</div>
+  {% for l in buckets.call[:8] %}
+  <div class="venue-line">
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}</span></div>
+    <div class="small nowrap">{% if l.phone %}<a href="tel:{{ l.phone }}">☎ {{ l.phone }}</a>{% endif %}{% if l.contact_form_url %} · <a href="{{ l.contact_form_url | safe_url }}" target="_blank" rel="noopener">form ↗</a>{% endif %}</div>
+  </div>
+  {% endfor %}
+  {% if buckets.call|length > 8 %}<p class="small mb0"><a href="{{ url_for('calls.index', tour=tour.id) }}">and {{ buckets.call|length - 8 }} more on the call list →</a></p>{% endif %}
+  {% if not buckets.call %}<p class="muted small mb0">Nobody to call right now.</p>{% endif %}
+</div>
+
+{% if buckets.nothing %}
+<details class="panel bucket">
+  <summary><strong>？ No contact info yet ({{ buckets.nothing|length }})</strong> <span class="small muted">no email, phone or form found. Search for them, or take them off the tour.</span></summary>
+  {% for l in buckets.nothing %}
+  <div class="venue-line">
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}"><strong>{{ l.name }}</strong></a><span class="sub">{{ category_label(l.category) }}{% if l.city %} · {{ l.city }}{% endif %}{% if not l.website %} · no website{% endif %}</span></div>
+    <div class="small nowrap"><a href="https://www.google.com/search?q={{ (l.name ~ ' ' ~ (l.city or '') ~ ' ' ~ (l.state or '') ~ ' contact') | urlencode }}" target="_blank" rel="noopener">Search Google ↗</a>
+      · <a href="{{ url_for('leads.edit', lead_id=l.id) }}">Add details</a>
+      <form class="inline-form" method="post" action="{{ url_for('tours.remove_venue', tour_id=tour.id, lead_id=l.id) }}">{{ csrf_field() }}<input type="hidden" name="back" value="{{ url_for('tours.outreach', tour_id=tour.id) }}"><button class="x-btn" title="Take off this tour">✕</button></form></div>
+  </div>
+  {% endfor %}
+</details>
+{% endif %}
+
+<details class="panel bucket" {{ 'open' if buckets.waiting and not buckets.ready and not buckets.reply }}>
+  <summary><strong>⏳ Waiting for a reply ({{ buckets.waiting|length }})</strong> <span class="small muted">emailed; follow-ups are automatic</span></summary>
+  {% for l in buckets.waiting %}
+  <div class="venue-line">
+    <div class="who"><a href="{{ url_for('leads.detail', lead_id=l.id) }}">{{ l.name }}</a><span class="sub">{{ l.email }}</span></div>
+    <div class="small muted nowrap">{% if l.emailing %}▶ in sequence · {% endif %}{{ ('last emailed ' ~ (l.last_contacted_at | reltime)) if l.last_contacted_at else status_badge(l.status) }}</div>
+  </div>
+  {% else %}<p class="muted small mb0">Nobody yet.</p>{% endfor %}
+</details>
+
+<p class="small muted">{% if counts.booked %}<strong>{{ counts.booked }}</strong> booked (see the <a href="{{ url_for('tours.schedule', tour_id=tour.id) }}">schedule</a>) · {% endif %}{{ counts.closed }} not interested or opted out.</p>
+{% endif %}
+{% endblock %}

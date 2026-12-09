@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tour_dates %}
+{% block title %}Schedule · {{ tour.name }}{% endblock %}
+{% block content %}
+{% include "tours/_header.html" %}
+<div class="two-col">
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2 class="mb0">Gigs</h2>{% if gigs %}<a class="small" href="{{ url_for('tours.calendar', tour_id=tour.id) }}" title="Opens in Apple Calendar, Google Calendar, Outlook…">📅 Add to calendar (.ics)</a>{% endif %}</div>
+      {% if gigs %}
+        {% set ns = namespace(stop=None) %}
+        {% for gg in gigs %}
+          {% if stops|length > 1 and gg.stop_place != ns.stop %}{% set ns.stop = gg.stop_place %}<p class="small muted mb0 mt"><strong>📍 {{ gg.stop_place or 'Other' }}</strong></p>{% endif %}
+          {% with show_tour=false %}{% include "_gig_row.html" %}{% endwith %}
+        {% endfor %}
+      {% else %}
+      <p class="muted mb0">Nothing booked yet. When a venue says yes, add the gig here (or from the venue's page) and it's marked booked.</p>
+      {% endif %}
+    </div>
+    {% if stops %}
+    <div class="panel small">
+      <h3>Stops</h3>
+      {% for s in stops %}<div class="venue-line"><span>📍 {{ s.place }}</span><span class="muted">{{ tour_dates(s) or 'no dates' }} · {{ s.gigs }} gig{{ 's' if s.gigs != 1 }}</span></div>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  <div>
+    <form class="panel" method="post" action="{{ url_for('tours.new_gig', tour_id=tour.id) }}">
+      {{ csrf_field() }}
+      <h2>＋ Book a gig</h2>
+      {% if bookable %}
+      <div class="field"><label>Venue</label>
+        <select name="lead_id" required>
+          {% for l in bookable %}<option value="{{ l.id }}">{{ l.name }}{% if l.city %} ({{ l.city }}){% endif %}{% if l.status in ('replied', 'negotiating') %} · talking{% elif l.status == 'booked' %} · booked{% endif %}</option>{% endfor %}
+        </select>
+        {% if bookable|length < counts.venues %}<div class="hint">Showing venues you're talking to. Others are on the venue's own page.</div>{% endif %}</div>
+      <div class="row">
+        <div class="field"><label>Date</label><input type="date" name="gig_date" required value="{{ tour.start_date if tour.start_date and tour.start_date >= today else '' }}"></div>
+        <div class="field"><label>Starts</label><input type="time" name="start_time"></div>
+        <div class="field"><label>Ends</label><input type="time" name="end_time"></div>
+      </div>
+      <div class="field"><label>Notes <span class="muted">(optional)</span></label><input type="text" name="notes" placeholder="Room, parking, set length, fee…"></div>
+      <button class="btn">Add to schedule</button>
+      {% else %}<p class="muted mb0">Add venues to the tour first.</p>{% endif %}
+    </form>
+  </div>
+</div>
+{% endblock %}

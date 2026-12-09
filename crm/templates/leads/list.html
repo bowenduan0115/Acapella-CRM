@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% from "_macros.html" import status_badge, email_badge, pager, tour_dates, tour_tag with context %}
-{% block title %}{{ current_tour.name if current_tour else 'Leads' }}{% endblock %}
+{% block title %}{{ current_tour.name if current_tour else 'Venues' }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div>{% if current_tour %}<p class="small muted mb0"><a href="{{ url_for('tours.index') }}">← Tours</a></p>{% endif %}
-    <h1>{{ '🗺 ' ~ current_tour.name if current_tour else 'Leads' }}</h1><p class="muted mb0">{{ total }} matching lead{{ 's' if total != 1 }}{% if current_tour and tour_dates(current_tour) %} · {{ tour_dates(current_tour) }}{% endif %}</p></div>
+  <div>{% if current_tour %}<p class="small muted mb0"><a href="{{ url_for('tours.detail', tour_id=current_tour.id) }}">← Tour page</a></p>{% endif %}
+    <h1>{{ '🗺 ' ~ current_tour.name if current_tour else 'Venues' }}</h1><p class="muted mb0">{{ total }} matching venue{{ 's' if total != 1 }}{% if current_tour and tour_dates(current_tour) %} · {{ tour_dates(current_tour) }}{% endif %}</p></div>
   <div class="actions">
     <a class="btn ghost" href="{{ url_for('leads.export_csv', **args) }}">⇩ Export CSV</a>
     <a class="btn ghost" href="{{ url_for('leads.import_csv') }}">⇧ Import CSV</a>
     {% if current_tour %}<a class="btn ghost" href="{{ url_for('tours.edit', tour_id=current_tour.id) }}">✎ Edit tour</a>
-    <a class="btn secondary" href="{{ url_for('tours.add_by_location', tour_id=current_tour.id) }}">📍 Add leads by location</a>{% endif %}
-    <a class="btn secondary" href="{{ url_for('leads.new', tour=current_tour.id) if current_tour else url_for('leads.new') }}">＋ Add lead</a>
-    <a class="btn" href="{{ url_for('sourcing.index', tour=current_tour.id) if current_tour else url_for('sourcing.index') }}">⌖ Find leads{{ ' for this tour' if current_tour }}</a>
+    <a class="btn secondary" href="{{ url_for('tours.add_by_location', tour_id=current_tour.id) }}">📍 Add venues by location</a>{% endif %}
+    <a class="btn secondary" href="{{ url_for('leads.new', tour=current_tour.id) if current_tour else url_for('leads.new') }}">＋ Add venue</a>
+    <a class="btn" href="{{ url_for('sourcing.index', tour=current_tour.id) if current_tour else url_for('sourcing.index') }}">⌖ Search an area</a>
   </div>
 </div>
 {% if current_tour and current_tour.notes %}<div class="panel tour-head small">{{ current_tour.notes }}</div>{% endif %}
@@ -49,7 +49,7 @@
     <strong class="small" data-selected-count=".lead-check"></strong>
     <select name="action" data-bulk-action>
       <option value="">Bulk action…</option>
-      <option value="enroll">Start a campaign</option>
+      <option value="enroll">Start an email sequence</option>
       <option value="tour_add">Add to tour</option>
       {% if lead_tours %}<option value="tour_remove">Remove from tour</option>{% endif %}
       <option value="find_emails">Find emails on websites</option>
@@ -70,9 +70,9 @@
   <input type="hidden" name="all_matching" value="" data-all-matching>
   <input type="hidden" name="filter_query" value="{{ request.query_string.decode() }}">
   <div class="select-matching small" data-select-matching data-total="{{ total }}" hidden>
-    <span data-when="page">All {{ leads | length }} leads on this page are selected.
-      <button type="button" class="linkish" data-select-matching-on>Select all {{ total }} matching leads</button></span>
-    <span data-when="all" hidden><strong>All {{ total }} matching leads are selected</strong>{{ ' (every page)' }}.
+    <span data-when="page">All {{ leads | length }} venues on this page are selected.
+      <button type="button" class="linkish" data-select-matching-on>Select all {{ total }} matching venues</button></span>
+    <span data-when="all" hidden><strong>All {{ total }} matching venues are selected</strong>{{ ' (every page)' }}.
       <button type="button" class="linkish" data-select-matching-off>Clear selection</button></span>
   </div>
   {% endif %}
@@ -81,7 +81,7 @@
   <table>
     <thead><tr>
       <th style="width:28px"><input type="checkbox" data-select-all=".lead-check"></th>
-      <th>Lead</th><th>Status</th><th>Email</th><th>Owner</th><th>Last contact</th><th>Follow-up</th>
+      <th>Venue</th><th>Status</th><th>Email</th><th>Owner</th><th>Last contact</th><th>Follow-up</th>
     </tr></thead>
     <tbody>
     {% for l in leads %}
@@ -105,8 +105,8 @@
   </div>
   {{ pager(page, pages, 'leads.index', args) }}
   {% else %}
-  <div class="empty">{% if current_tour %}No leads on this tour yet. <a href="{{ url_for('sourcing.index', tour=current_tour.id) }}">Search near a tour stop</a>, or add existing leads from the <a href="{{ url_for('leads.index') }}">full list</a> with “Add to tour”.</div>
-  {% else %}<div class="empty">No leads here yet. <a href="{{ url_for('sourcing.index') }}">Find some nearby</a> or <a href="{{ url_for('leads.new') }}">add one by hand</a>.</div>{% endif %}
+  <div class="empty">{% if current_tour %}No venues on this tour yet. <a href="{{ url_for('sourcing.index', tour=current_tour.id) }}">Search near a tour stop</a>, or add existing venues from the <a href="{{ url_for('leads.index') }}">full list</a> with “Add to tour”.</div>
+  {% else %}<div class="empty">No venues here yet. <a href="{{ url_for('tours.index') }}">Plan a tour</a> to find venues around each stop, <a href="{{ url_for('sourcing.index') }}">search an area</a>, or <a href="{{ url_for('leads.new') }}">add one by hand</a>.</div>{% endif %}
   {% endif %}
 </form>
 {% endblock %}

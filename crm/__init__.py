@@ -1,6 +1,6 @@
 """A cappella booking CRM — application factory."""
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from flask import Flask, g, render_template
@@ -22,9 +22,9 @@ def create_app(test_config=None):
     csrf.init_app(app)
     _register_template_helpers(app)
 
-    from .routes import auth, calls, campaigns, dashboard, leads, public, settings, sourcing, tours
+    from .routes import auth, calls, campaigns, dashboard, gigs, leads, public, settings, sourcing, tours
 
-    for module in (auth, dashboard, leads, calls, tours, sourcing, campaigns, settings, public):
+    for module in (auth, dashboard, leads, calls, tours, gigs, sourcing, campaigns, settings, public):
         app.register_blueprint(module.bp)
 
     from . import jobs
@@ -118,6 +118,23 @@ def _register_template_helpers(app):
         """Only allow http(s) links from map data / user input (blocks javascript: URLs)."""
         value = (value or "").strip()
         return value if value.lower().startswith(("http://", "https://")) else "#"
+
+    @app.template_filter("todate")
+    def todate(value):
+        """A YYYY-MM-DD string as a date (for weekday/month names)."""
+        try:
+            return date.fromisoformat(str(value)[:10])
+        except ValueError:
+            return None
+
+    @app.template_filter("clock")
+    def clock(value):
+        """"19:30" -> "7:30 PM"."""
+        try:
+            hour, minute = (int(x) for x in str(value).split(":")[:2])
+        except ValueError:
+            return value or ""
+        return f"{hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
 
     @app.template_filter("fromjson")
     def fromjson(value):

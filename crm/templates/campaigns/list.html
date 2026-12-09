@@ -20,5 +20,5 @@
   </table>
   {% else %}<p class="empty">No campaigns yet. <a href="{{ url_for('campaigns.new') }}">Create one</a>.</p>{% endif %}
 </div>
-<p class="small muted">To start a campaign: go to <a href="{{ url_for('leads.index') }}">Leads</a>, tick the leads, choose “Start a campaign”. Emails go out during the sending window set in Settings, a few at a time.</p>
+<p class="small muted">To send one: open a tour's <strong>Reach out</strong> tab and press “Start emailing” (or tick venues on the <a href="{{ url_for('leads.index') }}">Venues</a> list and choose “Start an email sequence”). Emails go out during the sending window set in Settings, a few at a time, and follow-ups stop as soon as someone replies.</p>
 {% endblock %}

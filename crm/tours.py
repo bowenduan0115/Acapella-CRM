@@ -3,8 +3,10 @@
 A lead can be on several tours. A map search can belong to a tour; leads
 added from that search join the tour automatically.
 """
+import json
+
 from . import activity
-from .db import get_db, now_iso, query
+from .db import execute, get_db, now_iso, query
 
 
 def get_tour(tour_id):
@@ -26,25 +28,39 @@ def parse_tour_id(value):
     return int(value) if get_tour(int(value)) else None
 
 
-def add_leads(lead_ids, tour_id, user_id=activity._UNSET):
-    """Put leads on a tour. Returns how many weren't on it already."""
+def add_leads(lead_ids, tour_id, user_id=activity._UNSET, stop_id=None, automatic=False):
+    """Put leads on a tour (at a stop, if given). Returns how many weren't on it already.
+
+    Adding a venue by hand undoes an earlier removal. Automatic adds (a stop's search)
+    leave out venues someone took off this tour."""
     tour = get_tour(tour_id)
     if tour is None or not lead_ids:
         return 0
     conn = get_db()
+    excluded = set() if not automatic else {
+        r["lead_id"] for r in conn.execute("SELECT lead_id FROM tour_exclusions WHERE tour_id = ?", (tour_id,))}
     added = 0
     for lead_id in dict.fromkeys(lead_ids):
-        cur = conn.execute("INSERT OR IGNORE INTO lead_tours (lead_id, tour_id, added_at) VALUES (?, ?, ?)",
-                           (lead_id, tour_id, now_iso()))
+        if lead_id in excluded:
+            continue
+        if not automatic:
+            conn.execute("DELETE FROM tour_exclusions WHERE tour_id = ? AND lead_id = ?", (tour_id, lead_id))
+        cur = conn.execute("INSERT OR IGNORE INTO lead_tours (lead_id, tour_id, added_at, stop_id) VALUES (?, ?, ?, ?)",
+                           (lead_id, tour_id, now_iso(), stop_id))
         if cur.rowcount:
             added += 1
-            activity.log(lead_id, "tour_added", f"Added to tour “{tour['name']}”", user_id=user_id, commit=False)
+            if not automatic:  # a stop's search adds dozens at once; its own log line covers them
+                activity.log(lead_id, "tour_added", f"Added to tour “{tour['name']}”", user_id=user_id, commit=False)
+        elif stop_id:
+            conn.execute("UPDATE lead_tours SET stop_id = ? WHERE lead_id = ? AND tour_id = ? AND stop_id IS NULL",
+                         (stop_id, lead_id, tour_id))
     conn.commit()
     return added
 
 
 def remove_leads(lead_ids, tour_id, user_id=activity._UNSET):
-    """Take leads off a tour (the leads themselves are kept). Returns how many were removed."""
+    """Take leads off a tour (the leads themselves are kept). Returns how many were removed.
+    The tour remembers, so searching wider around a stop doesn't bring them back."""
     tour = get_tour(tour_id)
     if tour is None or not lead_ids:
         return 0
@@ -52,11 +68,121 @@ def remove_leads(lead_ids, tour_id, user_id=activity._UNSET):
     removed = 0
     for lead_id in dict.fromkeys(lead_ids):
         cur = conn.execute("DELETE FROM lead_tours WHERE lead_id = ? AND tour_id = ?", (lead_id, tour_id))
+        conn.execute("INSERT OR IGNORE INTO tour_exclusions (tour_id, lead_id, removed_at) VALUES (?, ?, ?)",
+                     (tour_id, lead_id, now_iso()))
         if cur.rowcount:
             removed += 1
             activity.log(lead_id, "tour_removed", f"Removed from tour “{tour['name']}”", user_id=user_id, commit=False)
     conn.commit()
     return removed
+
+
+# ---------------------------------------------------------------- stops
+
+
+def get_stop(stop_id):
+    return query("SELECT * FROM tour_stops WHERE id = ?", (stop_id,), one=True) if stop_id else None
+
+
+def tour_stops(tour_id):
+    """A tour's stops in date order, each with its venue counts and latest search."""
+    return query(
+        "SELECT s.*, "
+        "(SELECT COUNT(*) FROM lead_tours lt WHERE lt.stop_id = s.id) AS venues, "
+        "(SELECT COUNT(*) FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id WHERE lt.stop_id = s.id "
+        "   AND l.email IS NOT NULL AND l.email != '') AS with_email, "
+        "(SELECT COUNT(*) FROM lead_tours lt JOIN leads l ON l.id = lt.lead_id WHERE lt.stop_id = s.id "
+        "   AND l.status = 'booked') AS booked, "
+        "(SELECT COUNT(*) FROM gigs gg WHERE gg.stop_id = s.id) AS gigs, "
+        "(SELECT id FROM searches se WHERE se.stop_id = s.id ORDER BY se.id DESC LIMIT 1) AS search_id, "
+        "(SELECT status FROM searches se WHERE se.stop_id = s.id ORDER BY se.id DESC LIMIT 1) AS search_status, "
+        "(SELECT error FROM searches se WHERE se.stop_id = s.id ORDER BY se.id DESC LIMIT 1) AS search_error, "
+        "(SELECT emails_total FROM searches se WHERE se.stop_id = s.id ORDER BY se.id DESC LIMIT 1) AS emails_total, "
+        "(SELECT emails_checked FROM searches se WHERE se.stop_id = s.id ORDER BY se.id DESC LIMIT 1) AS emails_checked "
+        "FROM tour_stops s WHERE s.tour_id = ? "
+        "ORDER BY s.start_date IS NULL, s.start_date, s.id", (tour_id,))
+
+
+def create_stop(tour_id, place, start_date, end_date, radius_miles, categories, notes=None):
+    return execute(
+        "INSERT INTO tour_stops (tour_id, place, start_date, end_date, radius_miles, categories, notes, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (tour_id, place, start_date, end_date, radius_miles, json.dumps(categories), notes, now_iso()))
+
+
+def search_stop(stop, user_id, radius_miles=None):
+    """Search around a stop (wider than before, if a radius is given). Runs in the background;
+    every venue it finds joins the tour at this stop. Returns the search id."""
+    from .jobs import submit
+    from .sourcing import create_search, run_search
+
+    radius = radius_miles or stop["radius_miles"]
+    if radius != stop["radius_miles"]:
+        execute("UPDATE tour_stops SET radius_miles = ? WHERE id = ?", (radius, stop["id"]))
+    search_id = create_search(stop["place"], radius, json.loads(stop["categories"] or "[]"), user_id,
+                              tour_id=stop["tour_id"], stop_id=stop["id"])
+    submit(run_search, search_id)
+    return search_id
+
+
+def add_search_venues(search_id):
+    """A stop's search found places: make them venues (leads) and put them on the tour.
+    Places skipped as unlikely venues, and ones taken off this tour before, stay off."""
+    from .sourcing import import_results
+
+    search = query("SELECT * FROM searches WHERE id = ?", (search_id,), one=True)
+    if search is None or not search["stop_id"] or not search["tour_id"]:
+        return 0
+    ids = [r["id"] for r in query("SELECT id FROM search_results WHERE search_id = ? AND skip_reason IS NULL "
+                                  "AND lead_id IS NULL", (search_id,))]
+    import_results(search_id, ids, user_id=search["created_by"], owner_id=None, log=False)
+    lead_ids = [r["lead_id"] for r in query("SELECT lead_id FROM search_results WHERE search_id = ? "
+                                            "AND skip_reason IS NULL AND lead_id IS NOT NULL ORDER BY distance_miles",
+                                            (search_id,))]
+    added = add_leads(lead_ids, search["tour_id"], user_id=search["created_by"], stop_id=search["stop_id"],
+                      automatic=True)
+    tour = get_tour(search["tour_id"])
+    if added:
+        activity.log(None, "tour_added",
+                     f"{added} venue{'s' if added != 1 else ''} within {search['radius_miles']:g} mi of "
+                     f"{search['location_query']} joined “{tour['name']}”", user_id=search["created_by"])
+    return added
+
+
+def excluded_leads(tour_id):
+    return query("SELECT l.id, l.name, l.city, e.removed_at FROM tour_exclusions e JOIN leads l ON l.id = e.lead_id "
+                 "WHERE e.tour_id = ? ORDER BY e.removed_at DESC", (tour_id,))
+
+
+# ---------------------------------------------------------------- gigs
+
+
+def tour_gigs(tour_id):
+    return query(
+        "SELECT gg.*, l.name AS venue, l.address, l.city, l.state, l.contact_name, l.phone, l.email, "
+        "s.place AS stop_place FROM gigs gg JOIN leads l ON l.id = gg.lead_id "
+        "LEFT JOIN tour_stops s ON s.id = gg.stop_id WHERE gg.tour_id = ? "
+        "ORDER BY gg.gig_date, gg.start_time IS NULL, gg.start_time", (tour_id,))
+
+
+def add_gig(lead_id, gig_date, start_time=None, end_time=None, notes=None, tour_id=None, user_id=None):
+    """Book a performance: saves the date and marks the venue booked."""
+    stop = None
+    if tour_id:
+        on = query("SELECT stop_id FROM lead_tours WHERE lead_id = ? AND tour_id = ?", (lead_id, tour_id), one=True)
+        stop = on["stop_id"] if on else None
+    gig_id = execute(
+        "INSERT INTO gigs (lead_id, tour_id, stop_id, gig_date, start_time, end_time, notes, created_by, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        (lead_id, tour_id, stop, gig_date, start_time or None, end_time or None, notes or None, user_id, now_iso()))
+    when = gig_date + (f" at {start_time}" if start_time else "")
+    activity.log(lead_id, "gig_booked", f"Gig booked for {when}", user_id=user_id)
+    lead = query("SELECT * FROM leads WHERE id = ?", (lead_id,), one=True)
+    if lead and lead["status"] != "booked":
+        from .routes.leads import change_status
+
+        change_status(lead, "booked")
+    return gig_id
 
 
 def tours_by_lead(lead_ids):

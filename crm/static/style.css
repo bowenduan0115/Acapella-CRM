@@ -180,3 +180,52 @@ a.badge.teal:hover { background: #c4ebe7; }
 .call-log { margin-top: .4rem; }
 .call-log summary { cursor: pointer; color: var(--accent, #2563eb); font-weight: 600; }
 .call-log form { margin-top: .6rem; padding: .75rem; background: #fbfaf8; border-radius: 8px; }
+
+/* Tour page: tabs that follow the work (stops → venues → reach out → schedule) */
+.tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin: 0 0 1.25rem; overflow-x: auto; }
+.tabs a { padding: .6rem .95rem; color: var(--muted); border-bottom: 3px solid transparent; white-space: nowrap; font-weight: 600; }
+.tabs a:hover { color: var(--ink); text-decoration: none; }
+.tabs a.active { color: var(--ink); border-bottom-color: var(--brand); }
+.tabs .count { display: inline-block; min-width: 1.4em; padding: 0 .35em; margin-left: .3rem; border-radius: 999px; background: #eef0f4; font-size: .75rem; text-align: center; }
+.tabs a.active .count { background: var(--brand); color: #fff; }
+.tabs .step-no { color: var(--muted); font-weight: 400; margin-right: .2rem; }
+
+.stop-card { display: grid; grid-template-columns: 1fr auto; gap: .25rem 1rem; padding: .9rem 1.1rem; border-top: 1px solid var(--line); }
+.stop-card:first-child { border-top: 0; }
+.stop-card h3 { margin: 0; font-size: 1.05rem; }
+.stop-card .facts { color: var(--muted); font-size: .85rem; }
+.stop-card .facts strong { color: var(--ink); }
+.stop-card .stop-actions { display: flex; gap: .35rem; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; }
+.stop-card details summary { cursor: pointer; }
+.stop-card .wider { display: flex; gap: .35rem; align-items: center; margin-top: .35rem; }
+.stop-card .wider select { width: auto; padding: .2rem .4rem; }
+
+.bucket { border-left: 4px solid var(--line); }
+.bucket.urgent { border-left-color: #8b5cf6; }
+.bucket.ready { border-left-color: #2563eb; }
+.bucket.call { border-left-color: #f59e0b; }
+.bucket.done { border-left-color: #16a34a; }
+.bucket .panel-head p { margin: .15rem 0 0; }
+.venue-line { display: flex; justify-content: space-between; gap: .75rem; padding: .45rem 0; border-top: 1px solid var(--line); align-items: center; flex-wrap: wrap; }
+.venue-line:first-of-type { border-top: 0; }
+.venue-line .who { min-width: 0; }
+.venue-line .who .sub { display: block; color: var(--muted); font-size: .82rem; }
+.x-btn { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 1rem; padding: .1rem .35rem; border-radius: 6px; }
+.x-btn:hover { background: #fee2e2; color: #b91c1c; }
+.gig-date { text-align: center; min-width: 3.6rem; border: 1px solid var(--line); border-radius: 8px; padding: .25rem .35rem; background: #fbfaf8; line-height: 1.15; }
+.gig-date .mon { font-size: .7rem; text-transform: uppercase; color: #b91c1c; font-weight: 700; }
+.gig-date .day { font-size: 1.35rem; font-weight: 700; }
+.gig-date .dow { font-size: .7rem; color: var(--muted); }
+.gig-row { display: flex; gap: .9rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line); }
+.gig-row:first-child { border-top: 0; }
+.gig-row .what { flex: 1; min-width: 0; }
+.today-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: start; }
+.tour-card { display: block; color: var(--ink); }
+.tour-card:hover { text-decoration: none; border-color: var(--brand); }
+.funnel { display: flex; gap: .2rem; margin-top: .5rem; }
+.funnel span { flex: 1; text-align: center; font-size: .75rem; color: var(--muted); }
+.funnel strong { display: block; font-size: 1.05rem; color: var(--ink); }
+@media (max-width: 720px) {
+  .stop-card { grid-template-columns: 1fr; }
+  .stop-card .stop-actions { justify-content: flex-start; }
+}
